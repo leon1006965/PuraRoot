@@ -1,0 +1,1 @@
+v9 root shell over adb forward (phone ALSO fully booted)
