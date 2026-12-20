@@ -252,3 +252,42 @@ Device-side payload staging (all removed after the session):
   stock
 - bootloader locked and untouched, nothing flashed, no unlock
 - `/data/local/tmp` cleaned; phone fully functional
+
+---
+
+# Part 2 — the PuraRoot app (day 2)
+
+The exploit became an app: **PuraRoot** (`app/` in this repo) — compat
+check (`LMR-LX9/LXR-L29` + `15.0.0.192`), on-screen logging, one-tap file
+staging with a copy-able adb command, the SystemCrasher trigger embedded,
+and a **full-screen Termux-style root terminal** that auto-opens whenever a
+root session is alive (Enter-to-send, ↑ history, Clear, keep-screen-on).
+
+## New walls discovered (day 2)
+
+| Finding | Evidence | Consequence |
+|---|---|---|
+| **Abstract-unix `connectto` denied at runtime** despite an exact unconditional `allow untrusted_app unix_stream_socket untrusted_app { connectto }` in policy (no booleans exist; kernel source shows `unix_stream_connect` = AV-only) | `avc: denied { connectto } path="\0u466" app=com.puraroot` — unfixable from userspace, likely a Huawei kernel hook | **Switched the app↔server transport to TCP loopback** (`127.0.0.1:39546`), a fully-allowed path |
+| **Per-app MLS categories** (`untrusted_app:s0:c210,c256,c512,c768`) | root sh (`:s0`, no cats) denied `search` on `/data`; another app can't traverse `app_data_file` labeled with *our* `c210` | root sh is blind below `/data`; cross-app file drops (the `su` idea) are impossible; explains the unix denial class too |
+| **No `setcurrent` for `untrusted_app`** | `avc: denied { setcurrent }` + policy dump | can't re-label with categories → per-connection context matching impossible |
+| **init gives zygote NO `PATH` env var** | `System.getenv("PATH") == null` in apps; bionic falls back to `/system/bin:/system/xbin` | the whole PATH-injection su design was built on my misreading of a shell's *default* PATH — abandoned |
+| Apps can `execute+read` `dalvikcache_data_file` (plain `s0`), zygote can create there | policy + `/data/dalvik-cache/su` planted successfully | was the intended `su` location before the concept was dropped |
+| `NetworkOnMainThreadException` hits socket **writes** too, not just connects | `[write failed: android.os.NetworkOnMainThreadException]` in-terminal | all terminal I/O on worker threads + a `BlockingQueue` writer |
+| Package visibility: targetSdk30+ sees almost nothing | whitelist showed only 3 apps | `QUERY_ALL_PACKAGES` |
+
+## Payload evolution (v8 → release)
+
+- **v8**: `setsid` server + `setcon(untrusted_app)` + hang — proved root can be *held*
+- **v9/v10**: pipe handoff, `X`-protocol — killed by init's **cgroup** kill (`setsid` escapes process *groups*, not cgroups)
+- **v11/v12**: exit-file poll — blocked: zygote can't `search` `/data/local/tmp` (avc)
+- **v12 final**: poll `app_process64`'s own `e_type` (`ET_EXEC`→`ET_DYN` on restore) — zero permission surface — then **`execve()` the real zygote in-process**: init never sees a service stop, so it kills nothing and the `setsid` server child **survives recovery → persistent root on a working phone**
+- **release**: su/PATH experiments stripped back out — payload is just takeover + dual listener (unix+TCP) + e_type handoff (≈3 KB)
+
+## Recovery runbook (still valid)
+
+```sh
+# stuck on logo? (payload hanging, server up)
+adb shell '/data/local/tmp/u466 dwrap /system/bin/app_process64 /data/local/tmp/.a64 0'  # loop till sha=0ca25e6a
+adb forward tcp:PORT tcp:39546   # root shell (adbd may connect, shell may not)
+# from the root shell: kill -9 <payload pid>  -> real zygote -> homescreen
+```

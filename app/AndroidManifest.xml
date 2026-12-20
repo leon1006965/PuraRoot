@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.puraroot">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <application
+        android:label="PuraRoot"
+        android:allowBackup="false"
+        android:theme="@style/AppTheme">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.puraroot.crash"
+            android:theme="@style/CrashTheme" />
+        <activity
+            android:name=".TerminalActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <receiver
+            android:name=".PatchReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.puraroot.START" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
