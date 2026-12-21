@@ -306,6 +306,18 @@ Investigated exhaustively (day 3). Every route is closed, with evidence:
 | `selinux=0` kernel cmdline | locked bootloader — nothing flashed (project rule) | — |
 | Kernel memory write | no primitive exists — DirtyWrap only writes file page cache | — |
 
+### AVC-internal levers (checked too)
+
+| Lever | Result |
+|---|---|
+| Live AVC cache (`/sys/fs/selinux/avc/*`) | stats are read-only; only affects lookup speed, never decisions |
+| `AVD_FLAGS_PERMISSIVE` (the `avc_denied` grant-anyway flag, fed by `policydb.permissive_map`) | **0 permissive types out of 3912** — new `qpolicy permissive` mode proves it |
+| Bools / conditional rules | **0 bools, 0 conditional rules** (79 187 unconditional rules) — nothing toggleable |
+| AVC cache poisoning | kernel memory — no write primitive (DirtyWrap = file page-cache only) |
+
+The policy is maximally hardened: AOSP vendor policies usually leave a few
+`permissive` HAL types behind; this one has none.
+
 Consequence: the per-connection SELinux walls (unix-socket `connectto`,
 MLS categories, `shell_data_file` exec) are permanent on this device. Every
 one we needed was engineered around instead: **TCP loopback** transport,
