@@ -291,3 +291,24 @@ adb shell '/data/local/tmp/u466 dwrap /system/bin/app_process64 /data/local/tmp/
 adb forward tcp:PORT tcp:39546   # root shell (adbd may connect, shell may not)
 # from the root shell: kill -9 <payload pid>  -> real zygote -> homescreen
 ```
+
+---
+
+## Can SELinux be set permissive (temporarily)? — final answer: no
+
+Investigated exhaustively (day 3). Every route is closed, with evidence:
+
+| Route | Blocker | Evidence |
+|---|---|---|
+| `echo 0 > /sys/fs/selinux/enforce` | kernel's `sel_write_enforce()` internally calls `avc_has_perm(..., SECURITY__SETENFORCE)` — a hidden check beyond the file write | linux v5.10 `selinuxfs.c`; **no domain in the device policy holds `security { setenforce }`** (qpolicy) |
+| Reload a policy that grants it | `sel_write_load()` requires `security { loadpolicy }` | **no domain holds it either** |
+| `echo 1 > /sys/fs/selinux/disable` (the legacy runtime disable — **no avc check on the write**, payload can and did write it) | `enforcing_enabled()` returns only `state->enforcing`; `state->disabled` is never consulted by `avc_denied()` | `include/security.h` (v5.10) + empirical: payload v1.1 wrote it (zero avc denials for the write) and all previously-denied accesses **still** denied |
+| `selinux=0` kernel cmdline | locked bootloader — nothing flashed (project rule) | — |
+| Kernel memory write | no primitive exists — DirtyWrap only writes file page cache | — |
+
+Consequence: the per-connection SELinux walls (unix-socket `connectto`,
+MLS categories, `shell_data_file` exec) are permanent on this device. Every
+one we needed was engineered around instead: **TCP loopback** transport,
+**`e_type`-poll + in-process `execve` zygote handoff** (no service stop →
+server survives recovery), **shell-side restore** (shell domain can dwrap),
+and **adbd-forward** for host access.
