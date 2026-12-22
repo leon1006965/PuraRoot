@@ -324,3 +324,238 @@ one we needed was engineered around instead: **TCP loopback** transport,
 **`e_type`-poll + in-process `execve` zygote handoff** (no service stop →
 server survives recovery), **shell-side restore** (shell domain can dwrap),
 and **adbd-forward** for host access.
+
+---
+
+# Part 3 — over the SELinux wall by policy, not by permissive (day 4)
+
+Day 3 closed the *permissive* routes. Day 4 changed the goal: instead of
+flipping enforcing, **move into the privileged domains themselves**. This
+part documents the payload v2 architecture, the runtime proof that the
+domain transitions work, and the two operational discoveries that reshaped
+the launch chain.
+
+## The config.gz verdict (confirms day 3 at compile level)
+
+`/proc/config.gz` is world-readable on this device:
+
+```
+# CONFIG_SECURITY_SELINUX_DEVELOP is not set    ← no `enforcing` field exists
+# CONFIG_SECURITY_SELINUX_DISABLE  is not set    ← runtime-disable compiled out
+```
+
+- **DEVELOP off → `selinux_state` has no `enforcing` member** —
+  `enforcing_enabled()` is literally `return true`. There is no byte to
+  flip even with an arbitrary kernel write. Permissive is *design-dead*.
+- **DISABLE off** explains why payload v1.1's `disable=1` write silently
+  did nothing (stub handler) — the day-3 lesson "write primitive ≠ it
+  landed" in the flesh.
+- No `RANDSTRUCT` lines → struct offsets stable.
+- **Kernel built Tue Nov 10 2026** → the CVE-hunt window for any future
+  kwrite is *disclosures after 2026-11-10* (GhostLock already patched).
+- `USER_NS=y, IO_URING=y, BPF_SYSCALL=y, NF_TABLES=y` — every classic
+  LPE surface is compiled in (kwrite path still queued per the standing
+  CVE rule; target remains AVC-cache poisoning → `loadpolicy` → crafted
+  policy — but see below: we may not need it).
+
+## The domain power map (all qpolicy-verified, then runtime-proven)
+
+| From | Transition | Grants (verified in `device_policy`) |
+|---|---|---|
+| payload (uid 0, `zygote`) | `setresgid/setresuid(1000)` → `setcon system_server_startup` → `setcon system_server` | **`system_server`**: `property_service {ctl_start,ctl_stop,ctl_gsid,ctl_default}_prop` + `powerctl_prop` (OneOS-style service takeover), signal to `zygote/surfaceflinger/system_server/vold`, write `system_data_file` (packages.xml), `sock_file zygote_socket {write}` + `connectto zygote`, self-TCP `{create,bind,listen,accept}` |
+| payload (uid 0, `zygote`) | `unshare(CLONE_NEWNS)` + `MS_REC\|MS_PRIVATE` + `mount tmpfs` + `pivot_root` | `capability zygote {sys_admin,setuid,dac_override,…}`; `dir {rootfs,system_data_file,tmpfs,…} {mounton,add_name}`; `filesystem tmpfs mount`; **no LSM hook on `pivot_root`** (checked in v5.10 `hooks.c`) → cap+DAC only |
+| server child | `setcon untrusted_app` (dyntransition) | the proven root-shell domain; TCP `name_bind port_type` |
+
+**The helper chain hit zero avc denials** — every step logged `OK`:
+
+```
+v2 helper start
+uid0=0
+setresgid1000=OK
+setresuid1000=OK
+uid1=1000
+setcon_startup=OK
+setcon_system_server=OK
+helper ctx=u:r:system_server:s0
+listen39547=OK
+zygote_connect=ERR-111 after 30 tries     ← no real zygote existed yet (see open problems)
+```
+
+Container leg (per-step log streamed over pipe to its serve-child):
+
+```
+v2 container start
+pipe2=OK
+unshare_NEWNS=OK
+make_rprivate=OK
+child_setcon_untrusted=OK
+child ctx=u:r:untrusted_app:s0
+child_listen39548=OK
+```
+
+That is *practical* permissive for the two domains that matter: a
+`system_server` process holding the takeover levers, and `zygote` holding
+the mount primitives. `setenforce`/`loadpolicy` remain unreachable for
+everyone — we no longer need them for the near-term goals.
+
+## Payload v2 architecture (`payload.c`, three forks from the zygote stage)
+
+```
+payload (uid0, zygote domain) — crasher re-entry, as before
+ ├─ FORK #1 "server":   setsid + setcon(untrusted_app) → root shell on
+ │                       \0u466 + tcp39546 (v11-proven body, unchanged)
+ ├─ FORK #2 "helper":   setsid → setresgid/setresuid(1000) → setcon
+ │                       system_server_startup → setcon system_server →
+ │                       listen tcp39547 (log channel) → guarded connect
+ │                       /dev/socket/zygote (HARD GUARD: only when
+ │                       getuid()==1000 — a wrong-uid connect throws
+ │                       ZygoteSecurityException which zygote does NOT
+ │                       catch) → serve step-log + /data/system/.v2helper
+ └─ FORK #3 "container": setsid → pipe2 → unshare(NEWNS) → rprivate →
+                         fork serve-child (stays on host root view:
+                         setcon untrusted → listen tcp39548 → relay) →
+                         tmpfs on /data/system → mkdir → bind /system/bin
+                         + /proc → pivot_root → setcon → exit. Private
+                         mount ns lives on with the serve-child; host
+                         untouched (mounts gated on unshare+rprivate OK).
+```
+
+Every step is errno-logged (`sc()` returns `-errno` directly) — the
+P40pro lesson: *policy-verified ≠ runtime-proven*.
+
+## Discovery 1 — THE RESTORE KILLS THE PAYLOAD (skip-restore experiment)
+
+The old chain restored `app_process64` right after launch. A controlled
+experiment (gosh-nr.sh) showed:
+
+| Time | State |
+|---|---|
+| t+0 … t+15 s, **no restore** | **all five processes stable**: parent, server, helper (uid 1000), container parent, container child |
+| restore (`dwrap … .orig`) | — |
+| t+2 s after restore | **everything dead**; parent never exec'd zygote (init had to start a fresh one) |
+
+The restore's kTLS UAF write poisons the payload's *live instruction
+pages* (they are MAP_PRIVATE file text — unmodified pages read through to
+the page cache that the restore rewrites), or lands as random collateral.
+v11 (3.1 KB, all code in file page 0) survived restores by luck of
+roll size; v2 (8.5 KB, code crossing page 0x1000) does not.
+
+**Consequence — the no-restore architecture:**
+- The parent no longer waits for a restore. It execs the **real zygote
+  from a saved copy** instead (v2.5: `/data/local/tmp/.orig` → copied to
+  `/data/dalvik-cache/.zyg` → `execve`, see open problems).
+- The file stays **patched** until reboot. The patch is page-cache only:
+  **reboot = stock** (verified repeatedly: every reboot came back
+  `e_type=03`, fresh pids, no residue).
+- Restore remains available as a *session-ender* only (it kills children
+  by design now).
+
+## Discovery 2 — dwrap collateral is a dice roll
+
+Every `dwrap` session (patch **and** restore) can poison *any* file's
+cached page as UAF collateral. Observed rolls:
+
+| Roll | Victim | Symptom |
+|---|---|---|
+| pre-reboot | hiview JNI lib | puraroot + magazine SIGSEGV in `linker64 soinfo_do_lookup` at **identical fault addr** (same poisoned .so) |
+| run X | `libandroid_statslog` | app cold-start storm: `StatsLog.<clinit>` → `System.loadLibrary` → linker crash, same fault addr across apps |
+| clean rolls | — | everything works (17:24 run) |
+
+**Mitigations in `gosh.sh`:**
+- **Corruption detector**: after the run, force a *fresh* app start —
+  if it crashes, the roll was bad → `REBOOT NEEDED` (reboot clears page
+  cache, guaranteed stock).
+- **One dwrap per run** (patch only — restore eliminated above): halves
+  the rolls.
+- **Ensure the receiver app is alive *before* patching** so its libs are
+  already loaded (one fewer fresh-load roll).
+
+## Launch chain hardening (gosh.sh — the uniquely-named script)
+
+Three separate failures were fixed here:
+
+1. **False "payload up"**: the old `grep app_process64` matched `am`'s
+   transient uid-2000 wrapper → restored stock *before* the real zygote
+   restart → payload never ran. Now: **≥3 *uid 0* `app_process64`
+   processes, stable across 2 consecutive samples** (parent + server +
+   helper + container — also proves all forks are alive).
+2. **The app re-stages its bundled assets on every start** — it overwrote
+   our `payload.bin` (back to v11!) *and deleted our go.sh*. Fixes:
+   - script renamed `gosh.sh` (the app only rewrites its known files),
+   - `P_SHA` guard: refuse to deploy a payload whose sha ≠ the current
+     build (the app's bundled script has no guard — that's how v11
+     silently ran instead of v2),
+   - push order: push payload *after* any app start; `gosh.sh` copies
+     `.pl` before it ever starts the app.
+3. **e_type detection** instead of maintained hashes: `02` = patched
+   (`ET_EXEC` — our ELF's header), `03` = stock. dwrap self-verifies its
+   bytes internally, so e_type is exact.
+
+## Breadcrumb / IPC channel matrix (the constraint that shaped v2)
+
+Who can write where, and who can read it back — measured, not assumed:
+
+| Writer | `/data/local/tmp` (shell-readable) | `/data/system` (terminal-readable via `appdomain read`) | `/sdcard` (shell-readable) | TCP serve (adb forward) |
+|---|---|---|---|---|
+| `zygote` (parent, container) | avc ✗ (`shell_data_file` no write) | avc ✗ (file write no) | FUSE ✗ (root denied by MediaProvider) | name_connect ✗ |
+| `system_server` (helper) | DAC ✗ (uid 1000, no `dac_override`, dir `0771 shell`) | **✓** (`create,write` + owner) | avc ✗ | **✓** |
+| `untrusted_app` uid0 (server, container child) | DAC ✗ (no usable cap) | avc ✗ (read only) | DAC ✗ | **✓** (empirical: app→ephemeral TCP works) |
+| `shell` (adb) | ✓ | avc ✗ | ✓ | ✓ |
+
+Result: **helper logs → `/data/system/.v2helper` (read via terminal);
+everything else → TCP**; container parent streams per-step into a pipe
+(its end-of-run single write was lost when it died mid-mounts).
+kmsg breadcrumbs are written but unreadable (`dmesg` = EPERM for shell,
+`logcat -b kernel` empty).
+
+## Open problems (as left at end of day 4)
+
+1. **The exec vehicle (blocker #1)**: the parent must exec the *real*
+   zygote after forking children.
+   - direct `execve(/data/local/tmp/.orig)` → **avc-denied**: zygote has
+     no `execute` on `shell_data_file` (falls into the e_type poll loop
+     forever → no framework — this is why the last runs had no
+     zygote/system_server and the helper saw `ECONNREFUSED`).
+   - `linker64` handoff → zygote can't exec `linker64`/`system_file`
+     either (its exec list: `zygote_exec, zygote_tmpfs,
+     dalvikcache_data_file, dex2oat_exec, idmap_exec, …`).
+   - **v2.5 attempt**: copy `.orig` → `/data/dalvik-cache/.zyg`
+     (zygote holds *all* perms on `dalvikcache_data_file` incl. execute;
+     no exec-transition → stays zygote) — build deployed, first run
+     still showed parent stuck; diagnosis of *why* (file created? exec
+     errno?) is the immediate next step.
+2. **`zygote_connect=ERR-111`**: no listener on `/dev/socket/zygote`
+   during the probe window — a *consequence* of (1): with no real
+   zygote, only init's fd exists. Expected to resolve once the exec
+   vehicle works; helper retries are the plan.
+3. **Container parent's mount/pivot steps** never reached the log
+   (died/exited before its first post-fork vstep or the pipe write) —
+   per-step pipe writes are in v2.5, needs a clean run to confirm
+   `tmpfs/mkdir/bind/pivot_root` results.
+4. **Framework-down runs**: until (1) is fixed, each run leaves the
+   phone without zygote/system_server (payload children fine, UI dead)
+   → reboot recovers (stock).
+
+## New lessons (day 4)
+
+- **A restore can be more dangerous than the patch.** Page-cache writes
+  are visible to *running* MAP_PRIVATE text mappings — an exploit that
+  rewrites a binary's pages out from under live processes kills them.
+  Verify with a skip-restore experiment before assuming restore is safe.
+- **The exploit tool itself is an attack surface**: every dwrap run
+  poisons random pages with some probability. Detect (fresh-app-start
+  test), don't assume; budget a reboot per bad roll.
+- **Scripts staged next to an app's assets are app-owned.** The app
+  re-staged `payload.bin` *and* deleted our `gosh.sh` on start. Unique
+  filenames + content-hash guards, or it will silently run its bundled
+  (old) copy — which is exactly how "v2" launched v11 twice.
+- **`grep`-based payload detection lies** (matched `am`'s transient).
+  Detect the payload by a *signature only it can have*: uid 0 + ≥3
+  processes.
+- **Breadcrumb channels must be measured per-domain**: kmsg unreadable,
+  sdcard FUSE denies root, `/data/local/tmp` is DAC- and avc-blocked for
+  every payload domain. The terminal (via `appdomain read`) + TCP serve
+  are the two channels that actually work.
+- **`setsid()` + no-restore + reboot=stock** = the stable triangle:
+  children survive init's group kills, nothing waits on a dangerous
+  restore, and stock is always one reboot away.

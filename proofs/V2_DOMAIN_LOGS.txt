@@ -1,0 +1,48 @@
+PuraRoot v2 — runtime-proven domain transitions (day 4)
+========================================================
+
+Captured over adb forward from the payload's own log servers.
+Device: LMR-L29, EMUI 15, kernel 5.10.43 (build Nov 10 2026), enforcing.
+
+--- HELPER (tcp:39547) — zygote -> system_server chain, ZERO avc denials ---
+v2 helper start
+uid0=0
+setresgid1000=OK
+setresuid1000=OK
+uid1=1000
+setcon_startup=OK
+setcon_system_server=OK
+helper ctx=u:r:system_server:s0
+listen39547=OK
+zygote_connect=ERR-111 after 30 tries
+  (ECONNREFUSED = no real zygote existed yet — parent exec-vehicle
+   bug, NOT a policy denial; open problem #1 in README Part 3)
+
+--- CONTAINER (tcp:39548) — private mount namespace leg ---
+v2 container start
+pipe2=OK
+unshare_NEWNS=OK
+make_rprivate=OK
+child_setcon_untrusted=OK
+child ctx=u:r:untrusted_app:s0
+child_listen39548=OK
+  (parent's tmpfs/mkdir/bind/pivot steps stream over the pipe after
+   its exit; per-step writes added in v2.5 — awaiting a clean run)
+
+--- TERMINAL (tcp:39546) — persistent root shell, unchanged ---
+__ALIVE__
+uid=0(root) gid=0(root) groups=0(root),1065(reserved_disk),3009(readproc)
+context=u:r:untrusted_app:s0
+
+--- PROCESS SNAPSHOT (skip-restore experiment, t+15s, all stable) ---
+10623     0 app_process64   <- payload parent (polling stage)
+10625     0 app_process64   <- server child (root shell)
+10626  1000 app_process64   <- helper: uid 1000, system_server domain
+10627     0 [app_process64] <- container parent (exits by design)
+10628     0 app_process64   <- container serve-child
+... restore applied -> ALL DEAD at t+2s (discovery: restore kills payload)
+
+--- CONFIG.GZ VERDICT ---
+# CONFIG_SECURITY_SELINUX_DEVELOP is not set   (no `enforcing` field exists)
+# CONFIG_SECURITY_SELINUX_DISABLE is not set   (runtime disable compiled out)
+=> permissive is design-dead; domain transitions are the path taken instead.
