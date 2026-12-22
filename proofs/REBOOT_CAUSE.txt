@@ -1,0 +1,32 @@
+PuraRoot day-4 evening — reboot cause (huawei_reboot via power menu)
+=====================================================================
+Captured host-side (adb logcat stream) 2026-12-22 21:33, device LMR-L29.
+
+Timeline of the "tap crash -> instant reboot":
+  21:33:23.027  HwGlobalActions (power menu) window animation on screen
+  21:33:23.0xx  InputDispatcher: key dropReason x4  (power-button presses)
+  21:33:24.0-24.9  iaware/hiview SIGSEGV fault 0x613379a8c0 (poisoned page
+                 still present from the 21:21 dwrap patch - app crash storm)
+  21:33:25.006  HwAutoUpdate E: at huawei.com.android.server.policy
+                   .HwGlobalActions.callRebootInterface(HwGlobalActions.java:1108)
+                   .HwGlobalActions.tryToRebootDevice(HwGlobalActions.java:1092)
+                   .HwGlobalActions.onRebootActionPressed(HwGlobalActions.java:1072)
+                   .HwGlobalActionsView.rebootActionClick(HwGlobalActionsView.java:2088)
+  21:33:25.006  HwGlobalActions: callRebootInterface, huawei_reboot
+  21:33:25.006  PowerOnOff: PowerManagerService reboot confirm:false,
+                 reason:huawei_reboot, wait:false, uid:1000, pid:1636
+  21:33:25.561  ActivityManager: Not scheduling restart ... - system is shutting down
+  21:33:26.723  ShutdownThread: Rebooting, reason: huawei_reboot
+  21:33:45.445  (new boot's init helper SIGSEGV fault 0x14 - benign boot pattern)
+  ~21:33:58     reboot complete; e_type=03 (page cache cleared = stock)
+
+Boot reason history (persist.sys.boot.reason.history) around the session:
+  reboot,hwarmi_reboot,1797970187   <- same HwGlobalActions family
+  reboot,1797969329 / reboot,1797968828 / reboot,1797967255
+  reboot,shell,...                  <- our deliberate adb reboots
+
+SystemCrasher APK verdict: pulled base.apk (226165 B), dex strings contain
+NO reboot/PowerManager/powerctl references -> innocent.
+
+Conclusion: reboots = power-menu Reboot button clicked while it was overlaying
+the screen (likely long-press power to wake). Not a system guard, not the app.

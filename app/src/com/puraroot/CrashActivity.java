@@ -14,6 +14,21 @@ public class CrashActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Kill the app-side draw of splash_huge BEFORE the first frame:
+        // our own hwui canvas throws "trying to draw too large" ~12 ms
+        // after resume and finishes the activity, racing (and often
+        // beating) system_server's starting-window draw — when the
+        // anim thread is busy (fresh boot) the attack never lands.
+        // The STARTING window is a separate WMS window that still uses
+        // CrashTheme's windowBackground, so system_server keeps decoding
+        // the 7293x7293 nine-patch and its android.anim thread still
+        // hits throwIfCannotDraw — the actual kill.
+        getWindow().setBackgroundDrawable(null);
+        // Hold the starting window open: block the first frame for 1.5s
+        // so system_server's anim thread has a wide window to draw the
+        // huge splash (it wins the race deterministically instead of
+        // racing our resume).
+        try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
         TextView t = new TextView(this);
         t.setText("system_server survived.\n\nIf you can read this, "
                 + "the oversized launch window did not take down the "

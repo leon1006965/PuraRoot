@@ -559,3 +559,96 @@ kmsg breadcrumbs are written but unreadable (`dmesg` = EPERM for shell,
 - **`setsid()` + no-restore + reboot=stock** = the stable triangle:
   children survive init's group kills, nothing waits on a dangerous
   restore, and stock is always one reboot away.
+
+---
+
+# Part 4 — the reboot mystery solved + payload v2 campaign (day 4, evening)
+
+## THE reboots: it was the power menu, not a guard
+
+Every "tap crash → instant reboot" tonight was traced to a **literal click
+on Huawei's power-menu Reboot button**:
+
+```
+21:33:25.006 HwGlobalActionsView.rebootActionClick(HwGlobalActionsView.java:2088)
+              → HwGlobalActions.onRebootActionPressed → tryToRebootDevice
+21:33:25.006 HwGlobalActions: callRebootInterface, huawei_reboot
+21:33:25.006 PowerOnOff: PowerManagerService reboot ... reason:huawei_reboot, uid:1000
+21:33:25.561 ActivityManager: ... system is shutting down
+```
+
+- The standalone **SystemCrasher APK is innocent** (pulled + strings-scanned:
+  zero reboot code).
+- `persist.sys.boot.reason.history` reasons `huawei_reboot` / `hwarmi_reboot`
+  are all this same `HwGlobalActions` family (bootstat normalizes them).
+- Corroborating: power-menu window (`HwGlobalActions`) animating at
+  21:33:23, physical key events (power-button wake) in the same seconds,
+  tap at :25 landing on Reboot.
+- **Procedure fix:** wake with a SHORT power press, confirm SystemCrasher is
+  foreground, then tap crash — never long-press power while aiming.
+
+## dwrap collateral = page-cache poisoning (why apps crash between runs)
+
+Every dwrap session (patch **and** restore) can poison an arbitrary cached
+page as UAF collateral. Victims observed: `libandroid_statslog`, hiview JNI,
+`m.huawei.iaware`/`hiview` (same fault addr across processes = one poisoned
+page), googlequicksearchbox. Effects: receiver apps crash on start (broadcast
+lost), MediaProvider death → app dir "Permission denied", app crash-storms.
+**Reboot = clean page cache** (page-cache-only guarantee holds). Mitigations
+built: corruption detector (fresh-app-start test), one patch per boot,
+broadcast/trigger ordering, `am kill-all` grooming.
+
+## Payload v2 line (status: launches proven earlier today, tonight unverified)
+
+Working session proved at runtime (logs in `proofs/V2_DOMAIN_LOGS.txt`):
+- helper: zygote → setresuid(1000) → setcon system_server_startup →
+  **setcon system_server** → TCP listen — zero avc denials.
+- container: unshare(NEWNS) + rprivate + child setcon + TCP listen.
+- **skip-restore experiment**: children stable while patched; restore's UAF
+  write kills live payload processes → two-stage design (fork AFTER restore)
+  → later: **payload self-rescue** (restore the file itself via u466 as
+  untrusted_app at N polls) so a manual crash never holds the framework
+  hostage (hostage → Huawei rescue → eRecovery was real: eRecovery hit once).
+
+Tonight's launches were all confounded by the power-menu reboots (the
+crasher often never completed a real framework restart), so "payload never
+appears on zygote restart" is **not yet a confirmed regression** — the repo
+v2.5 payload (last proven launch, 18:38) is staged and ready for one clean
+attempt tomorrow.
+
+## Staged for tomorrow (device)
+
+| Path | Content |
+|---|---|
+| `/data/local/tmp/stage/payload.bin` | repo v2.5 build, sha `2e1a2767…` |
+| `/data/local/tmp/stage/{u466,orig_app64.bin}` | tools |
+| `/data/local/tmp/gosh.sh` | two-stage launcher, `P=/data/local/tmp/stage` |
+| `/data/local/tmp/.pl,.orig,.a64,u466` | runtime copies |
+| PuraRoot app v9 (versionCode 9) | CrashActivity fix: null bg + 1.5 s starting-window hold |
+
+App-dir (`/sdcard/Android/data/com.puraroot/files`) became permission-denied
+after MediaProvider died — staging moved to shell-owned `/data/local/tmp`.
+
+## Tomorrow's plan (one clean attempt)
+
+1. Reboot (clear any poison) → confirm app healthy.
+2. Re-arm: host logcat stream + per-second watcher (both die overnight).
+3. Patch (stage payload → .pl → dwrap) → verify e=02.
+4. **Procedure:** screen awake (short press), SystemCrasher foreground,
+   tap crash system — no power-menu overlay.
+5. Watch: breadcrumbs → children uid0≥3 → gosh restore → payload execs
+   real zygote → verify root channels (tcp 39546/39547/39548).
+6. If payload genuinely fails to appear on a real restart: bisect v2.5→v2.12
+   (cow_own_pages, two-stage, self-rescue are the deltas).
+
+## Lessons (part 4)
+
+- **Believe the boot-reason history first** — it named the culprit
+  (`huawei_reboot` via `rebootActionClick`) while we theorized about guards.
+- **Pull and strings the trigger app** before blaming it — SystemCrasher was
+  innocent all along.
+- Watch your own automation for self-inflicted wounds: `pkill -f` matched my
+  own shell three times; a driver's "aggressive recovery reboots" caused
+  several of the very reboots we were debugging.
+- Page-cache exploits poison *neighboring* pages: budget a reboot per bad
+  roll and detect (fresh-app-start) instead of assuming.

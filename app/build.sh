@@ -14,7 +14,7 @@ $BT/aapt2 link -o build/base.apk -I "$JAR" \
   --manifest AndroidManifest.xml \
   --auto-add-overlay \
   --min-sdk-version 29 --target-sdk-version 35 \
-  --version-code 1 --version-name 1.0 \
+  --version-code 9 --version-name 2.0 \
   --java build/gen \
   -A assets \
   build/res.zip
