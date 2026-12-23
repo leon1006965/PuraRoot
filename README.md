@@ -652,3 +652,78 @@ after MediaProvider died — staging moved to shell-owned `/data/local/tmp`.
   several of the very reboots we were debugging.
 - Page-cache exploits poison *neighboring* pages: budget a reboot per bad
   roll and detect (fresh-app-start) instead of assuming.
+
+---
+
+# Part 5 — the plant saga + the cow bug (day 4, night)
+
+## Why the payload must "plant" itself
+
+The two-stage design needs the payload to **survive the restore** (the
+restore's kTLS write rewrites `app_process64`'s page cache in place —
+anything executing from those pages dies). The fix: copy the payload's own
+image (`/proc/self/exe`) to a location it can **execute**, run from *those*
+pages (unreachable by the restore), then poll → fork children (they inherit
+the private image) → exec the real zygote.
+
+## Every plant path, measured (all blocked — this device is TIGHT)
+
+| Target | Result | Evidence |
+|---|---|---|
+| `/data/dalvik-cache/.zy` | **execve EACCES(13)** with *every* visible rule granted (`zygote file dalvikcache_data_file {…execute…}` ✓, labels ✓, no `noexec` ✓, no transition ✓) — path-blocked by a hidden/dontaudit rule | `.zy_fail` errno marker = `13` (both original +100ms retry) |
+| `/dev/.zy` | create **avc-denied** — `/dev` is labeled `device`, zygote has no `add_name` on it | `.dev_fail` never created |
+| `/mnt`, `/linkerconfig`, `/storage` | **`noexec` mounts** | `/proc/mounts` |
+| private tmpfs over `/data/system` | unshare+rprivate+mount+mkdir all ✓ (stage1-3 passed), **stage4: file create/write denied** — fresh-inode label defaults to something zygote can't write (`.p_fail` = `4e`) | `.p_fail` stage marker |
+| **memfd** (`memfd_create` + `fexecve`) | image written ✓ (`.m_ok`), **execveat failed** — memfd's sid is not `zygote_tmpfs` (or execute not granted on it) | `.m_ok` present, execveat returned |
+
+Marker system that made this visible: `.m_ok`/`.m_fail`/`.p_fail`/
+`.zy_fail` in `/data/dalvik-cache/` (fchmod'd to 0644 past umask0077 —
+shell-readable after recovery). Also learned: **aarch64 has no `unlink`
+syscall (=37 is `setxattr`!) — use `unlinkat` (=35)**; and zygote cannot
+read `/dev/kmsg` (EACCES) or `/data/local/tmp` (the day-2 wall, reconfirmed).
+
+## THE bug that killed v2.12 (and looked like a mystery for a day)
+
+`cow_own_pages()` privatizes the payload's text with
+`mprotect(text, PROT_READ|PROT_WRITE)` — **that strips PROT_EXEC from the
+very page the CPU is executing from → the next instruction fetch is an NX
+fault → instant silent SIGSEGV** (no libc = no tombstone = invisible).
+That's why v2.8+ payloads "never appeared": they died within ~50 ms of
+start, before any breadcrumb. v2.13 (cow removed) appeared every time —
+confirming cow as the killer.
+
+**Fix (v3.9): mprotect to RWX (prot=7) — keeps X during the window →
+no fault; the write still triggers COW → private copy; then back to RX.**
+zygote holds `process { execmem }` so RWX is avc-clean. Layout re-checked
+per build (LOAD1 = 3 pages @0x400000, .data @0x412138 — the old hardcoded
+addresses were stale, also fixed).
+
+## Status at handoff (night of Dec 23)
+
+- Phone: **stock (`e=03`), framework healthy, watchers stopped** — safe
+  overnight state (no tap was in flight).
+- Staged for tomorrow: `/data/local/tmp/stage/payload.bin` = **v3.9,
+  sha `bb34e57e…`** (two-stage + fixed-RWX-cow + memfd attempt + markers),
+  `gosh.sh`, u466, `.orig`/`.a64`.
+- Protocol (proven): **user opens SystemCrasher FIRST → I patch → user
+  taps crash system** (open-app-first makes the app immune to the patch
+  roll's collateral; `CRASHER_SURVIVED` verified repeatedly).
+- Expected v3.9 flow: logo stall (payload A polling on private text) →
+  host restores → **parent survives** → children fork → exec real
+  zygote → framework + persistent root children → verify tcp39546/7/8.
+- If parent still dies at restore: next lever = the trampoline variant
+  (run the mprotect dance from an anon RWX page) or accept retry-without-
+  reboot loops (a failed cycle restores cleanly — no reboot needed).
+
+## Lessons (part 5)
+
+- **Never mprotect your own executing text to non-executable.** RWX or
+  trampoline — never RW.
+- **Build failure markers before you need them**: every blocked path
+  left a shell-readable breadcrumb; that's the only way we got `EACCES`,
+  stage codes, and the `.m_ok`/`.m_fail` split.
+- **Policy hardness is real**: this device allows zygote to *write*
+  almost nowhere executable — measure, don't assume (4 assumptions died
+  today: dalvik-cache exec, /dev create, tmpfs labels, memfd sid).
+- Incremental brace-surgery on C by pattern-match edits is error-prone —
+  rewrite whole blocks (cost us three compile cycles).
