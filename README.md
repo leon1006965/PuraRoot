@@ -727,3 +727,97 @@ addresses were stale, also fixed).
   today: dalvik-cache exec, /dev create, tmpfs labels, memfd sid).
 - Incremental brace-surgery on C by pattern-match edits is error-prone —
   rewrite whole blocks (cost us three compile cycles).
+
+---
+
+# Part 6 — the kill-timing breakthrough (day 5, Christmas Eve)
+
+## Instrumentation that finally pinned the death (v3.11/v3.12)
+
+Added a **guard child** (forked after cow → inherits private text → rides
+out the restore) heartbeating every 500 ms into `/data/dalvik-cache/.hb`
+(`<parentstate><e_type>` per line), plus staged markers
+`.d1`–`.d5` (restore-detected → fork server → helper → container →
+exec zygote), `.glast` (why the guard stopped), `.pp` (own pid + ppid),
+`.sig` (any catchable signal, written from a raw rt_sigaction handler —
+**absent .sig after a death = SIGKILL**), and a self-cleaning `.cow`
+(unlinkat first — its O_APPEND flag had been accumulating old runs).
+
+## What the run proved (14:31 cycle)
+
+- `.cow = |1x0|` → RWX+RX mprotects both fine, **all file-backed pages
+  genuinely private** (PHDRs re-verified per build: LOAD1 3 pages
+  @0x400000, .data always inside page 0x412000 which the cow write hits).
+- **No `.d1`** → the parent never observed e=03; it died within ~1 s of
+  the dwrap write completing. Guard's last beat = `S2` (died before it
+  could record the flip). **Both killed at the restore, silently.**
+- No `Fatal signal` anywhere (crash buffer covered by `logcat -b all`),
+  no tombstone record, no lmkd/iAware/AppProcessKiller/AM line in the
+  death seconds → **SIGKILL from somewhere with zero logging.**
+- `dmesg`/kmsg locked down (dmesg_restrict), dropbox empty → kernel
+  side unobservable from shell.
+
+## The cascade explained (zygote rc)
+
+`/system/etc/init/hw/init.zygote64_32.rc` has
+`onrestart restart audioserver / media / netd / wificond / cameraserver
+/ arkinit ...`. Timeline at the kill: payload A (init's zygote service
+child — PPID theory, confirmed by our own payload comment "init never
+sees a service stop") dies → init sees the zygote service stop →
+**fires the onrestart chain** (audioserver died 14:31:30.8, netd fresh
+14:31:31 — exactly matching) → restarts zygote (PPID=1, STIME at the
+restore second) → forks system_server 1 s later → old-service cgroup
+(`/uid_0/pid_*`, cgroup v2 per-pid groups) cleanup finishes off the
+guard ~1 s after the parent. **Everything after the parent's death is
+consequence, not cause.**
+
+## Dead ends closed this session
+
+- **DirtyPipe (`u466 dpipe`)**: kernel 5.10.43 has the fix
+  (`push_pipe: str wzr,[x8,#24]` zeroes PIPE_BUF_FLAG_CAN_MERGE) —
+  STATE.md already recorded it; re-confirmed. Also can't write page
+  starts (offset % 4096 == 0), and stock vs payload differ at 4096/8192
+  anyway.
+- **/system is erofs (ro, dm-6)** → no remount, no plain-write restore;
+  kTLS dwrap is the only write path.
+- **Crasher APK** (pulled & strings-decoded): pure UI, "Bug discovered
+  by @infinixfan01" — no exec/kill/property/recovery code. It is NOT
+  the killer and NOT the zygote restarter.
+- **No stale host pollers** (ps verified), `dwrap`/`cc_dwrap` source
+  re-read: pure splice/kTLS, touches no processes.
+- Top-level `__asm__` in payload.c made ld pad 53 KB of file gap
+  (blew the 20408 budget) → restorer must be an inline-asm function
+  (verified: first insn `mov x8,#139`, no prologue → safe rt_sigreturn).
+
+## Next session's ready-to-run experiment (one tap, all data)
+
+v3.12 staged at `/data/local/tmp/stage/payload.bin`
+(sha `8c34fcc5…`, 11800 B) + `/data/local/tmp/.byte` (payload with
+byte 5000 flipped). Protocol unchanged: open crasher → "open" → patch →
+tap. Then during the stall:
+
+1. `u466 dwrap /system/bin/app_process64 /data/local/tmp/.byte 0`
+   → **1-byte content change, nothing else**:
+   - parent dies → killer is **content-change-triggered** (integrity
+     watcher on the file) → escape = exec a different path before
+     restore (dwrap stock content into an expendable ≥20408-B
+     system_file binary, exec that) or find/neutralize the watcher
+   - parent lives → only the *full restore* (e_type flip / whole-file
+     rewrite / kTLS action) triggers it → next discriminator is an
+     e_type-only write
+2. Then the normal restore → read `.pp` (PPID=1 confirms init's zygote
+   service child), `.sig` (signal number, or absent = SIGKILL),
+   `.d1`/`.hb`/`.glast`.
+
+Also pending: `am start -n com.puraroot/.CrashActivity` as automated
+trigger (never tested — crasher package name on device is
+`com.infinixfan01.systemcrasher`).
+
+## Status at handoff (Christmas Eve)
+
+- Phone: **stock e=03, framework healthy, no payload, watchers
+  stopped** — verified at 15:26 before USB drop (device disconnected
+  after; state was already safe).
+- Markers left on device (harmless, self-clean next run): `.cow`,
+  `.hb`, `.pp` will be rewritten; `.pp` from v3.12 never ran (no tap).
+- 4 local commits pending push (GitHub token still invalid).

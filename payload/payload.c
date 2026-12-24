@@ -370,9 +370,15 @@ static void kline(const char *s)
  * first-diff happened not to disturb). mprotect(RW) + write-back
  * same byte = COW -> private copies the restore can never touch.
  * zygote holds process { execmem } so mprotect back to RX is avc-clean. */
+static long cow_rx_result = 0;
+
 static void cow_own_pages(void)
 {
 	long r;
+
+	/* v3.11: this run's result must not be confused with an old
+	 * one — O_WRCREATE2 appends, so unlink first (unlinkat=35). */
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.cow", 0, 0, 0, 0);
 
 	/* v3.9 FIXED: mprotect must keep PROT_EXEC during the window —
 	 * v2.12 used RW (prot=3), which strips X from the very page we
@@ -394,6 +400,7 @@ static void cow_own_pages(void)
 		}
 		r = sc(226, 0x400000, 0x3000, 5, 0, 0, 0);	/* back to R|X */
 		vstep("cow_rx_code", r);
+		cow_rx_result = r;
 	}
 	/* LOAD2 .data at 0x412138: already RW -> plain write COWs it. */
 	{
@@ -403,6 +410,251 @@ static void cow_own_pages(void)
 		*p = b;
 	}
 	vapp("cow done\n");
+	/* v3.10: persist the mprotect results to a shell-readable marker
+	 * (sdcard is dead during the stall, kmsg unreadable by zygote) —
+	 * distinguishes "mprotect failed -> text unprotected" from
+	 * "text private -> restore's collateral hit anon pages". */
+	{
+		int cf = (int)sc(56, AT_FDCWD, (ul)"/data/dalvik-cache/.cow",
+				  O_WRCREATE2, 0644, 0, 0);
+
+		if (cf >= 0) {
+			char cb2[48];
+			int ci = 47;
+			unsigned long u;
+
+			cb2[47] = 0;
+			cb2[--ci] = '|';
+			u = (unsigned long)(cow_rx_result < 0 ? -cow_rx_result : 0);
+			do { cb2[--ci] = (char)('0' + (u % 10)); u /= 10; } while (u && ci > 0);
+			cb2[--ci] = 'x';
+			u = (unsigned long)(r < 0 ? 0 : 1);
+			cb2[--ci] = (char)('0' + u);
+			cb2[--ci] = '|';
+			(void)sc(64, (ul)cf, (ul)(cb2 + ci), (ul)(47 - ci), 0, 0, 0);
+			(void)sc(52, (ul)cf, 0644, 0, 0, 0, 0);
+			(void)sc(57, (ul)cf, 0, 0, 0, 0, 0);
+		}
+	}
+}
+
+/*
+ * v3.11 DIAGNOSTICS: pinpoint where the parent dies at restore.
+ *   .d1 = poll saw the restore (e_type 03)
+ *   .d2/.d3/.d4 = parent forked server/helper/container
+ *   .d5 = parent about to exec real zygote
+ *   .hb = guard heartbeat: "<parentstate><e_type>\n" every 500ms
+ *         (guard = child forked AFTER cow -> private text -> it rides
+ *          out the restore and reports the parent's fate)
+ *   .glast = why the guard stopped watching ("gone"/"zombie"/"cap")
+ */
+/* v3.12: signal-recording infrastructure. aarch64 rt_sigaction=134,
+ * rt_sigreturn=139. The restorer MUST be pure asm: rt_sigreturn needs
+ * sp pointing at the kernel-built sigframe (any prologue breaks it). */
+/* inline restorer: verified NO prologue -> first insn is mov x8,#139,
+ * so sp still points at the kernel sigframe when rt_sigreturn runs.
+ * (a top-level __asm__ block made ld pad 53KB of file gap — avoid.) */
+static void sig_restorer(void)
+{
+	__asm__ volatile("mov x8, #139\n\tsvc #0");
+}
+
+static void sigh(int s)
+{
+	char b[8];
+	int i = 0, fd;
+	long v = s;
+
+	if (v == 0)
+		b[i++] = '0';
+	else {
+		char t[8];
+		int k = 0;
+
+		while (v) {
+			t[k++] = (char)('0' + (v % 10));
+			v /= 10;
+		}
+		while (k)
+			b[i++] = t[--k];
+	}
+	b[i++] = '\n';
+	/* append to .sig: mkapp-style (O_WRONLY|O_CREAT|O_APPEND) */
+	fd = (int)sc(56, AT_FDCWD, (ul)"/data/dalvik-cache/.sig",
+		     0x441, 0644, 0, 0);
+	if (fd >= 0) {
+		(void)sc(64, (ul)fd, (ul)b, (ul)i, 0, 0, 0);
+		(void)sc(52, (ul)fd, 0644, 0, 0, 0, 0);
+		(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+	}
+}
+
+static void install_handlers(void)
+{
+	struct {
+		ul h, f, r, m;
+	} act;
+	int i;
+
+	act.h = (ul)sigh;
+	act.f = 0x04000000L;	/* SA_RESTORER */
+	act.r = (ul)sig_restorer;
+	act.m = 0;
+	/* catch everything except KILL(9)/CHLD(17)/STOP(19) */
+	for (i = 1; i < 32; i++) {
+		if (i == 9 || i == 17 || i == 19)
+			continue;
+		(void)sc(134, (ul)i, (ul)&act, 0, 8, 0, 0);
+	}
+}
+
+static int ptoa(char *b, long v)
+{
+	char t[24];
+	int i = 24, j = 0;
+
+	if (v == 0)
+		t[--i] = '0';
+	while (v > 0) {
+		t[--i] = (char)('0' + (v % 10));
+		v /= 10;
+	}
+	while (i < 24)
+		b[j++] = t[i++];
+	return j;
+}
+
+static void mk(const char *path, const char *s)
+{
+	int fd = (int)sc(56, AT_FDCWD, (ul)path, 0x241, 0644, 0, 0);
+	long n = 0;
+
+	if (fd < 0)
+		return;
+	while (s[n])
+		n++;
+	(void)sc(64, (ul)fd, (ul)s, (ul)n, 0, 0, 0);
+	(void)sc(52, (ul)fd, 0644, 0, 0, 0, 0);
+	(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+}
+
+static void mkapp(const char *path, const char *s)
+{
+	int fd = (int)sc(56, AT_FDCWD, (ul)path, 0x441, 0644, 0, 0);
+	long n = 0;
+
+	if (fd < 0)
+		return;
+	while (s[n])
+		n++;
+	(void)sc(64, (ul)fd, (ul)s, (ul)n, 0, 0, 0);
+	(void)sc(52, (ul)fd, 0644, 0, 0, 0, 0);
+	(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+}
+
+static void guard_loop(void)
+{
+	long ppid = sc(173, 0, 0, 0, 0, 0, 0);	/* getppid = payload A */
+	long ticks = 0;
+	char hdr[48];
+	int hi = 0;
+
+	hdr[hi++] = 'g';
+	hi += ptoa(hdr + hi, sc(172, 0, 0, 0, 0, 0, 0));	/* getpid */
+	hdr[hi++] = ' ';
+	hdr[hi++] = 'p';
+	hi += ptoa(hdr + hi, ppid);
+	hdr[hi++] = '\n';
+	hdr[hi] = 0;
+	mk("/data/dalvik-cache/.hb", hdr);	/* truncate: fresh run */
+	/* stale markers from an earlier run would mislead the reading */
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d1", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d2", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d3", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d4", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d5", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.glast", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.sig", 0, 0, 0, 0);
+
+	for (;;) {
+		char pth[64], buf[320], line[8];
+		int fd, i, plen = 0;
+		long n;
+		char st = '?', et = '?';
+
+		pth[0] = 0;
+		{
+			const char *pre = "/proc/";
+			int k = 0;
+
+			while (pre[k]) {
+				pth[k] = pre[k];
+				k++;
+			}
+			plen = k;
+		}
+		plen += ptoa(pth + plen, ppid);
+		pth[plen++] = '/';
+		pth[plen++] = 's';
+		pth[plen++] = 't';
+		pth[plen++] = 'a';
+		pth[plen++] = 't';
+		pth[plen] = 0;
+
+		fd = (int)sc(56, AT_FDCWD, (ul)pth, 0, 0, 0, 0);
+		if (fd < 0) {
+			mkapp("/data/dalvik-cache/.hb", "GONE\n");
+			mk("/data/dalvik-cache/.glast", "gone");
+			break;
+		}
+		n = sc(67, (ul)fd, (ul)buf, 319, 0, 0, 0);
+		(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+		if (n > 0) {
+			int last = -1;
+
+			buf[n] = 0;
+			for (i = 0; i < (int)n - 1; i++) {
+				if (buf[i] == ')' && buf[i + 1] == ' ')
+					last = i;
+			}
+			if (last >= 0 && last + 2 < (int)n)
+				st = buf[last + 2];
+		}
+
+		fd = (int)sc(56, AT_FDCWD, (ul)"/system/bin/app_process64",
+			     0, 0, 0, 0);
+		if (fd >= 0) {
+			unsigned char t[2];
+
+			if (sc(67, (ul)fd, (ul)t, 2, 16, 0, 0) == 2)
+				et = (char)('0' + t[0]);
+			(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+		}
+
+		line[0] = st;
+		line[1] = et;
+		line[2] = '\n';
+		line[3] = 0;
+		mkapp("/data/dalvik-cache/.hb", line);
+
+		if (st == 'Z') {
+			mk("/data/dalvik-cache/.glast", "zombie");
+			break;
+		}
+		{
+			long ts[2];
+
+			ts[0] = 0;
+			ts[1] = 500000000;
+			(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
+		}
+		ticks++;
+		if (ticks >= 1200) {	/* 10 min cap */
+			mk("/data/dalvik-cache/.glast", "cap");
+			break;
+		}
+	}
+	sc(93, 0, 0, 0, 0, 0, 0);
 }
 
 /*
@@ -876,10 +1128,56 @@ void pw_main(unsigned long entry_sp)
 		vpath = "/sdcard/v2p.log";
 		kline("v2: parent in zygote\n");
 		vfile(vpath);
+		/* v3.12: who spawned us? PPID=1 -> init's zygote service */
+		{
+			char pp[48];
+			int pi = 0;
+			long ids[2];
+			int q;
+
+			ids[0] = sc(172, 0, 0, 0, 0, 0, 0);	/* getpid */
+			ids[1] = sc(173, 0, 0, 0, 0, 0, 0);	/* getppid */
+			pp[pi++] = 'p';
+			for (q = 0; q < 2; q++) {
+				char tb[24];
+				int k = 0, j;
+				long v = ids[q];
+
+				if (v == 0)
+					tb[k++] = '0';
+				while (v) {
+					tb[k++] = (char)('0' + (v % 10));
+					v /= 10;
+				}
+				if (q == 0)
+					pp[pi++] = ' ';
+				pp[pi++] = 'p';
+				while (k)
+					pp[pi++] = tb[--k];
+				(void)j;
+			}
+			pp[pi++] = '\n';
+			pp[pi] = 0;
+			mk("/data/dalvik-cache/.pp", pp);
+		}
 		cow_own_pages();	/* v3.9: privatize text (RWX-window fix)
 					 * so the restore can never rewrite our
 					 * live instructions -> parent survives,
 					 * children fork from private text */
+
+		install_handlers();	/* v3.12: record any signal we
+					 * receive into .sig (SIGKILL is
+					 * uncatchable -> absent .sig = SIGKILL) */
+
+		/* v3.11: guard child rides out the restore (forked AFTER
+		 * cow -> it has private text too) and reports the parent's
+		 * fate + the file state every 500ms into .hb. */
+		{
+			long g = sc(220, 17, 0, 0, 0, 0, 0);
+
+			if (g == 0)
+				guard_loop();	/* never returns */
+		}
 
 		/* (v11's /sys/fs/selinux/disable write removed in v12:
 		 * CONFIG_SECURITY_SELINUX_DISABLE is not set — the file's
@@ -955,6 +1253,7 @@ void pw_main(unsigned long entry_sp)
 				}
 			}
 		}
+		mk("/data/dalvik-cache/.d1", "1");	/* restore detected */
 
 		/* stock confirmed: fork the probe children, then exec the
 		 * real zygote in this very process (init never sees a
@@ -967,18 +1266,21 @@ void pw_main(unsigned long entry_sp)
 		if (r < 0)
 			hang();
 		kline("v2: forked server\n");
+		mk("/data/dalvik-cache/.d2", "1");
 		vfile(vpath);
 
 		r = sc(220, 17, 0, 0, 0, 0, 0);	/* fork */
 		if (r == 0)
 			v2_helper();		/* never returns */
 		kline("v2: forked helper\n");
+		mk("/data/dalvik-cache/.d3", "1");
 		vfile(vpath);
 
 		r = sc(220, 17, 0, 0, 0, 0, 0);	/* fork */
 		if (r == 0)
 			v2_container();		/* never returns */
 		kline("v2: forked container\n");
+		mk("/data/dalvik-cache/.d4", "1");
 		vfile(vpath);
 
 		/* give the children a moment to set up, then become the
@@ -990,6 +1292,7 @@ void pw_main(unsigned long entry_sp)
 			ts[1] = 0;
 			(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
 		}
+		mk("/data/dalvik-cache/.d5", "1");
 		sc(221, (ul)"/system/bin/app_process64", argv_ul, envp_ul,
 		   0, 0, 0);
 		/* exec failed: hang with children alive */
