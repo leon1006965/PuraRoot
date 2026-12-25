@@ -821,3 +821,97 @@ trigger (never tested — crasher package name on device is
 - Markers left on device (harmless, self-clean next run): `.cow`,
   `.hb`, `.pp` will be rewritten; `.pp` from v3.12 never ran (no tap).
 - 4 local commits pending push (GitHub token still invalid).
+
+# Part 7 — the killer model pinned + the escape gauntlet (day 5, Christmas, evening)
+
+## THE killer model (final, fits every observation)
+
+**Trigger:** the watcher fires ONLY when `/system/bin/app_process64`
+content becomes **valid-zygote-class** (e_type 03 / byte-exact stock /
+`.z1`). Proof: a payload→payload overwrite mid-stall (v3.21 → v3.22,
+22:05) did **not** kill the running payload parent and did **not**
+cause a re-exec (init only execs on service death). This also explains
+why `.e1` (e_type flipped), `.byte`, and body-page writes were always
+kill-free, and why the open-phase patch never kills the crasher.
+
+**Scope:** at a trigger it reaps every process whose exe is in the
+`app_process64`/`app_process32` **family** with content ≠ the new
+content. Killed every time: payload64 parent+guard, payload32 loops
+(v3.20), *stock* zygote32 (v3.20 cycle). Spared: toybox/shell/crasher
+(not app_process*), and anything that execs *after* the scan (init's
+`.z1` zygote, the lock-loser hang process).
+
+**Not** comm-based (v3.19 `kworker01-03` renames died anyway — and
+`prctl` was being called with syscall 156; the real aarch64 number is
+**167**, confirmed from asm/unistd_64.h). **Not** opener-based (v3.15+,
+children never opened the file post-write and still died). **Not**
+mm-text-based (v3.9 privatized text didn't help) → it reads
+`/proc/pid/exe` (path and/or the file behind it).
+
+## `.z1` recovery = reliable framework restore
+
+`.z1` = stock app_process64 with only byte 9 (EI_PAD) flipped →
+readelf-valid zygote. After the kill reaps the payload, init restarts
+the zygote64 service and execs `.z1` → framework back in 3–20 s,
+repeatedly, no reboot needed. Never restore byte-exact stock mid-run
+(both stock and `.z1` are trigger-class; `.z1` is the safe one).
+
+## The escape gauntlet (what died, with errno)
+
+| # | escape | result |
+|---|--------|--------|
+| 1 | comm rename (v3.19) | killed — killer ignores names |
+| 2 | loops on `app_process32` (v3.20) | killed at `.z1` **and** hijacked the zygote32 slot → lock-loser hang → system_server crash mid-lockscreen → reboot → **eRecovery**. NEVER patch app_process32 again. |
+| 3 | `setcon_untrusted` + exec pL (v3.21) | transition works, exec **EACCES** (untrusted cannot exec `shell_data_file`, cannot write dalvik-cache) |
+| 4 | direct exec pL from zygote (v3.22) | **EACCES** (`d13` in `.xe`) — zygote exec whitelist |
+| 5 | zygote-labeled memfd + `execveat` (v3.22) | **EACCES** (`m13`) — v3.8's "zygote_tmpfs has execute" audit claim is WRONG; pL is mode 0777 so it is not DAC |
+
+**Infrastructure that works:** `.xe` stage markers; comm signaling
+(`prctl(167, PR_SET_NAME, …)` then read `/proc/pid/comm` — `ps -o NAME`
+shows *cmdline*, not comm!); `.z1` recovery; stall-time chaining is
+limited (payload→payload writes don't re-exec — the running image is
+frozen until the service dies).
+
+## RescueParty (new risk, taken seriously)
+
+After the v3.21 stall + repeated framework kills, system_server
+crash-looped with **no user tap** → Android RescueParty force-rebooted
+the phone: `bootreason=reboot,rescueparty:andcold` (~22:00). Higher
+RescueParty levels can mean factory reset; Huawei's own layer already
+tripped eRecovery once today. **Rules: keep stalls short, minimize
+cycles, never linger on a broken framework. If the phone reboots on its
+own again, STOP and reassess before another cycle.**
+
+## Next session's ranked experiments
+
+1. **`PR_SET_MM_EXE_FILE`** (`prctl(PR_SET_MM=35, PR_SET_MM_EXE_FILE=7,
+   pL-fd)`): re-points `/proc/pid/exe` without exec → dodges both
+   path-read and content-read-via-exe. Needs CAP_SYS_ADMIN — first
+   probe zygote64's `CapEff` (`pidof zygote64` + `/proc/PID/status`;
+   earlier probe failed on shell quoting only). Requires un-#ifdef-ing
+   `loops_entry()` (keep its `pw_main` call under `LOOPS_ONLY`) so the
+   in-image escape child can run the loops after prctl succeeds.
+2. **`setcon` to `shell` / `system_server`(+`system_server_startup`,
+   transition proven) → exec pL**: the remaining domains that might
+   hold `shell_data_file` execute. Report results via comm only —
+   marker writes fail after a successful setcon.
+3. **Fallback: e_entry injection into `.z1`** (stock zygote + hook that
+   forks the loops — they then hold `.z1` content = current content =
+   outside the victim set by construction). Bounded failure: the patch
+   lives in page cache only, so any reboot (even RescueParty/eRecovery)
+   returns to stock; worst case is the already-seen eRecovery screen.
+
+## Staged state at handoff (Dec 25, ~22:15)
+
+- Device (was): `/data/local/tmp/stage/payload.bin` =
+  `b274c0d6` (v3.22, 7384 B), `stage/pL` = `b4cbd95c` (LOOPS_ONLY,
+  7240 B, mode 0777), `.z1` = `ccbb0db3`, `.orig` = `0ca25e6a`,
+  `u466`; app_process64 = `.z1` content (e=03), framework was healthy
+  at 22:12:45.
+- **adb lost the device at 22:13** (only stale `emulator-5554`
+  remains) — unknown whether USB dropped or the phone rebooted again;
+  check screen / replug before the next cycle.
+- Host: `hwaudit/uar/{payload.c,u466.c,tw.sh}` = source of truth;
+  builds `payload`/`payload32` in the same dir. This repo now carries
+  payload.c, builds, u466.c, tw.sh, watcher log, gzipped logcat.
+- 7 local commits pending push (GitHub token still invalid).
