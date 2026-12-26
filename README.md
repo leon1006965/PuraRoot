@@ -915,3 +915,112 @@ own again, STOP and reassess before another cycle.**
   builds `payload`/`payload32` in the same dir. This repo now carries
   payload.c, builds, u466.c, tw.sh, watcher log, gzipped logcat.
 - 7 local commits pending push (GitHub token still invalid).
+
+# Part 8 — ROOT (day 6): the injection wins
+
+## Proof (proofs/ROOT_PROOF_INJECTION.txt)
+
+```
+:/ # uid=0(root) gid=0(root) groups=0(root),1065(reserved_disk),3009(readproc) context=u:r:shell:s0
+Linux version5.10.43 (os@localhost) ... clang15 ...
+```
+Interactive uid-0 shell on `127.0.0.1:39546`, framework healthy
+alongside (zygote64 + system_server), stock bootloader untouched,
+nothing flashed. Root lives in page cache → reboot = stock, by design.
+
+## The killer — final single rule (fits every observation)
+
+**At a write that makes `app_process64` valid-zygote-class content
+(e_type03 / stock / `.z1*`), SIGKILL every process whose
+`/proc/pid/exe` FILE does not currently hold valid-zygote-class
+content.** Trigger is *not* any multi-page write: payload→payload
+overwrites are invisible (v3.21→v3.22 chain-write killed nobody, no
+re-exec). Evidence matrix:
+
+| holder | exe-file content at write | fate |
+|---|---|---|
+| payload64 parent/guard | payload (ET_EXEC) | killed |
+| pL loops (v3.24, shell uid0) | pL (ET_EXEC) | killed — **path irrelevant** |
+| zygote32 with file32 patched (v3.20) | payload32 | killed |
+| zygote32 with file32 stock | stock (ET_DYN) | survived |
+| zygote64 across `.z1→.z1i→.z1i2` | clean ET_DYN each time | survived |
+| adb shell / toybox / apps / init | clean system binaries | survived |
+| anything exec'd after the scan | — | survived |
+
+The comm-rename dodge (v3.19) failed because the killer reads exe
+files, not names. It never checks mm text (v3.9 privatized text was
+irrelevant).
+
+## The escape gauntlet (all measured, with errno)
+
+1. comm rename → killed anyway (and `prctl` is **167** on aarch64, not 156 — the v3.19 renames never even happened).
+2. loops on `app_process32` → killed + zygote32-slot hijack → system_server crash → reboot → **eRecovery** (never patch app_process32).
+3. `setcon untrusted` + exec shell_data_file → EACCES (and untrusted loses dalvik-cache writes).
+4. direct exec of pL from zygote → EACCES (`.xe=d13`).
+5. zygote-labeled memfd + execveat → EACCES (`m13`) — the v3.8 "zygote_tmpfs has execute" audit claim was wrong.
+6. `PR_SET_MM_EXE_FILE` (needs only CAP_SYS_ADMIN, which zygote has) → EACCES: the kernel applies the same in-domain exec-permission check.
+7. `setcon system_server_startup` works, but exec from there → EACCES, and the domain hop poisons later attempts.
+8. **`setcon shell` works** (v3.24, first try) — shell can exec shell_data_file and bind TCP — but the loops' pL exe was still ET_EXEC → killed by the rule above.
+
+Conclusion: from a payload lineage nothing survives; **the process
+must exec the watched file itself after it becomes clean.**
+
+## The winner: inject the root server INTO the zygote image
+
+- Stock `app_process64` (sha `0ca25e6a`): PIE,11 PHDRs (no free
+  slot), RX segment ends at `0x3250`, **file/VA `0x3250..0x4000` is
+  section-free padding**, no GNU property note (BTI unenforced; entry
+  begins `bti j` = BR-compatible).
+- `zhook.c` + `zhook.ld` link a packed blob at `0x3250` (1118 B ≤
+  3504): entry → write marker `.zh` → fork → **child** `setcon
+  shell` (transition + bind both proven) → listen `127.0.0.1:39546`
+  → accept → dup2 → `/system/bin/sh -i`; parent returns and `br`s to
+  the original entry via `adr`-computed `load_base+0x2000`
+  (sp untouched, AAPCS restores it).
+- `inject.py`: grow the RX PHDR filesz/memsz `0x1250→0x2000`, splice
+  the blob at file offset `0x3250`, retarget `e_entry→0x3250`.
+  Section headers untouched → still parses. Result `.z1i2`
+  (sha `13425a36`), still e_type03/ET_DYN.
+- Validated with `qemu-aarch64-static` on the host (fork+bind proven;
+  setcon reports `zhD22` without SELinux) before ever touching the
+  device.
+
+**On-device sequence (two taps total):**
+1. Tap #1 wrote `.z1i`: framework recovered through the hook's
+   jump-back (proving the handoff), but the server child died —
+   zygote has no TCP perms (init owns its sockets).
+2. Added child-only `setcon shell` + comm stages
+   (`zh0/zhD/zhG/zhOK`) → `.z1i2` → Tap #2 → `.zh` marker +
+   `zhOK` + port up + `id` over `adb forward` = **root**.
+
+## Using the root shell
+
+```
+adb forward tcp:39549 tcp:39546
+# then any TCP client on host:39549 -> interactive uid0 shell
+```
+(server also keeps the abstract unix socket `@u466`.)
+
+## Re-root after a reboot (page cache is gone)
+
+1. open SystemCrasher → "open"
+2. patch: `u466 dwrap /system/bin/app_process64 stage/payload.bin` (v3.24, `99bb448f`) → `e=02`
+3. tap crash → stall
+4. `u466 dwrap /system/bin/app_process64 /data/local/tmp/.z1i2` (retry ×3, log output) → payload-era holders die (sacrificial), init execs `.z1i2`
+5. `.zh` = Y, comm `zhOK`, port39546 → root; framework recovers from the same exec.
+
+## Session incidents (documented, not repeated)
+
+- RescueParty reboot (`reboot,rescueparty:andcold`) after accumulated
+  system_server crash-loops; eRecovery twice (once from a stalled
+  `.z1` dwrap failure — dwrap can silently give up: always log the
+  full output and retry ×3). **Rules: keep stalls short, never linger
+  without a recovery path, stop crashing once root is up.**
+
+## Status at handoff (Dec26, root achieved)
+
+- Device: root live (server `zhOK`, socket39546), framework healthy,
+  `.z1i2` in page cache, stock on disk. adb forward rule `39549→39546` active.
+- Reboot = stock; re-root procedure above (≈4 commands, one tap).
+- Host: `hwaudit/uar/{payload.c,zhook.c,zhook.ld,inject.py,u466.c,tw.sh}`.
+- Commits pending push (GitHub token still invalid): this one +7.

@@ -1,0 +1,17 @@
+=== PuraRoot ROOT PROOF — 2026-12-26 16:50:21 ===
+device: LMR-L29 (Pura 80 Pro), EMUI15, kernel5.10.43, stock bootloader
+mechanism: page-cache-injected app_process64 (.z1i2, e_entry->zhook@0x3250)
+
+--- id via root socket (adb forward tcp:39549 -> device tcp:39546) ---
+/system/bin/sh: can't find tty fd: No such device or address
+/system/bin/sh: warning: won't have full job control
+:/ # uid=0(root) gid=0(root) groups=0(root),1065(reserved_disk),3009(readproc) context=u:r:shell:s0
+Linux version 5.10.43 (os@localhost) (BiSheng Mobile STD 203.0.0.B046 clang version 15.0.4 (bc89b9c72883), LLD 15.0.4) #
+DONE
+:/ # 
+--- device state ---
+e_entry= 50 32 (50 32 = zhook active)
+zh=
+    0 zygote64
+ 1000 system_server
+1
