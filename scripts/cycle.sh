@@ -14,6 +14,14 @@ ST=$(timeout 15 $S shell 'echo e64=$(head -c 18 /system/bin/app_process64 | od -
 echo "[cycle] stall: $ST"
 case "$ST" in *e64=02*) ;; *) echo "[cycle] ABORT: payload not armed (e64!=02)"; exit 2;; esac
 
+# --- 0.5) arm zygote_secondary with the sleeper BEFORE anything restarts
+# it: init's onrestart chain restarts zygote32 when zygote64 restarts, and
+# stock app_process32 + staged AOSP framework.jar = print_powerlog death
+# -> crash loop -> fast eRecovery (seen 10:41 on attempt2). ---
+echo "[cycle] arming app_process32 sleeper..."
+timeout 60 $S push /tmp/opencode/sleeper32 /data/local/tmp/sleeper32 2>&1 | tail -1
+timeout 30 $S shell '/data/local/tmp/u466 dwrap /system/bin/app_process32 /data/local/tmp/sleeper32 0 >/dev/null 2>&1; echo "e32=$(head -c 18 /system/bin/app_process32 | od -An -tx1 | sed -n 2p | awk "{print \$1}") (expect 02)"' </dev/null 2>&1
+
 # --- 1) stage the14 files (incl. the new12-entry-BCP flag) ---
 echo "[cycle] dstage14..."
 python3 -u dstage.py 2>&1 | tail -4 || { echo "[cycle] dstage FAILED"; exit 3; }

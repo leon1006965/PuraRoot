@@ -215,6 +215,16 @@ static long read_flag(char *buf, long cap)
 	return n;
 }
 
+/* key match: e starts with k (k includes the '=') */
+static int keq(const char *e, const char *k)
+{
+	while (*k && *e == *k) {
+		e++;
+		k++;
+	}
+	return *k == 0;
+}
+
 /* parse "GUEST1\nBOOTCLASSPATH=...\nSYSTEMSERVERCLASSPATH=...\n" into
  * an envp (strings NUL-terminated in place), then APPEND the host's
  * original init env (ANDROID_ROOT, ANDROID_DATA, PATH, ... — OneOS's
@@ -251,28 +261,36 @@ static int flag_env(char *buf, long n, char **envp, unsigned long sp)
 	envp[cnt++] = (char *)"ONEOS_GUEST=1";
 	for (i = 0; oenv[i] && cnt < 64; i++) {
 		const char *e = oenv[i];
-		/* v4.2: skip vars that hijack boot-image path building
-		 * (ANDROID_ART_ROOT made ART look for javalib/boot-ext.art
-		 * -> imageless -> CheckSystemClass death) and the stock
-		 * classpaths we already overrode (ours come first anyway;
-		 * dropping them keeps a single clean source of truth). */
-		static const char *skip[] = {
-			"ANDROID_ART_ROOT=", "BOOTCLASSPATH=",
-			"SYSTEMSERVERCLASSPATH=", 0
-		};
-		int s, hit = 0;
+		/* v4.3: skip ANDROID_ART_ROOT (it made ART look for
+		 * javalib/boot-ext.art -> imageless -> CheckSystemClass
+		 * death) plus the stock classpaths we already overrode.
+		 * MANUAL char compares only: a static pointer array needs
+		 * absolute relocations this RX blob never gets — v4.2
+		 * SIGSEGV'd at blob+0x5C0 on the first zygote restart. */
+		int hit = 0;
 
-		for (s = 0; skip[s]; s++) {
-			const char *p = skip[s];
-			int k;
-
-			for (k = 0; p[k] && e[k] == p[k]; k++)
-				;
-			if (p[k] == 0) {
-				hit = 1;
-				break;
-			}
-		}
+		if (e[0] == 'A' && e[1] == 'N' && e[2] == 'D' &&
+		    e[3] == 'R' && e[4] == 'O' && e[5] == 'I' &&
+		    e[6] == 'D' && e[7] == '_' && e[8] == 'A' &&
+		    e[9] == 'R' && e[10] == 'T' && e[11] == '_' &&
+		    e[12] == 'R' && e[13] == 'O' && e[14] == 'O' &&
+		    e[15] == 'T' && e[16] == '=')
+			hit = 1;
+		if (!hit && e[0] == 'B' && e[1] == 'O' && e[2] == 'O' &&
+		    e[3] == 'T' && e[4] == 'C' && e[5] == 'L' &&
+		    e[6] == 'A' && e[7] == 'S' && e[8] == 'S' &&
+		    e[9] == 'P' && e[10] == 'A' && e[11] == 'T' &&
+		    e[12] == 'H' && e[13] == '=')
+			hit = 1;
+		if (!hit && e[0] == 'S' && e[1] == 'Y' && e[2] == 'S' &&
+		    e[3] == 'T' && e[4] == 'E' && e[5] == 'M' &&
+		    e[6] == 'S' && e[7] == 'E' && e[8] == 'R' &&
+		    e[9] == 'V' && e[10] == 'E' && e[11] == 'R' &&
+		    e[12] == 'C' && e[13] == 'L' && e[14] == 'A' &&
+		    e[15] == 'S' && e[16] == 'S' && e[17] == 'P' &&
+		    e[18] == 'A' && e[19] == 'T' && e[20] == 'H' &&
+		    e[21] == '=')
+			hit = 1;
 		if (!hit)
 			envp[cnt++] = oenv[i];
 	}
@@ -324,49 +342,79 @@ void zhook_c(unsigned long sp)
 		long fn = read_flag(fbuf, sizeof(fbuf));
 
 		if (fn > 0 && flag_env(fbuf, fn, envp, sp) == 0) {
-			/* forensics: what env did we actually compose?
-			 * (persisted in /data — readable after any reboot) */
-			char g[4000];
-			int gi = 0;
-			long ei;
+			/* forensics (dalvik-cache only — /data/local/tmp is avc-denied
+			 * for zygote and the denial correlates with the SIGABRT loop) */
+			{
+				char g[4000];
+				int gi = 0;
+				long ei;
 
-			g[0] = 'v';
-			g[1] = '4';
-			g[2] = '1';
-			g[gi = 3] = 0;
-			for (ei = 0; envp[ei] && gi < 3980; ei++) {
-				const char *q = envp[ei];
+				g[0] = 'v'; g[1] = '4'; g[2] = '5';
+				g[gi = 3] = 0;
+				for (ei = 0; envp[ei] && gi < 3980; ei++) {
+					const char *q = envp[ei];
 
-				g[gi++] = '|';
-				while (*q && gi < 3979)
-					g[gi++] = *q++;
+					g[gi++] = '|';
+					while (*q && gi < 3979)
+						g[gi++] = *q++;
+				}
+				g[gi] = 0;
+				mk1("/data/dalvik-cache/.genv", g);
+				mk1("/data/dalvik-cache/.zh", "v45");
 			}
-			g[gi] = 0;
-			mk1("/data/dalvik-cache/.genv", g);
-			mk1("/data/local/tmp/.genv", g);
-			mk1("/data/dalvik-cache/.zh", "v42");
-			mk1("/data/local/tmp/.zh", "v42");
-			c = sc(SYS_fork, 17, 0, 0, 0, 0, 0);
-			if (c == 0) {
-				/* launcher: exec the (injected) zygote with
-				 * the guest classpath env; original argv
-				 * passed through (init's --zygote etc.) */
+			/* v4.5 IN-PLACE STRING REWRITE — no fork, no exec, no mmap,
+			 * no /data/local/tmp, no envp array mutation. v4.4 died at
+			 * the anon-mmap (SIGABRT SI_USER, pc=0x382c, x4 restarts in
+			 * 5s cadence -> init critical recovery). Instead: overwrite
+			 * the STOCK env strings on the entry stack (above sp, stable
+			 * forever) with our flag lines — same pointers, same array,
+			 * getenv() just sees new bytes. Then return; the shim br's
+			 * to load_base+0x2000 (original entry). */
+			{
+				long argc = *(long *)sp;
 				char **av = (char **)(sp + 8);
+				char **oenv = av + argc + 1;
+				long i;
+				char *bcl = 0, *scl = 0, *arl = 0;
 
-				setcomm("zhL");
-				sc(SYS_execve, (ul)"/system/bin/app_process64",
-				   (ul)av, (ul)envp, 0, 0, 0);
-				diecomm("zhX");	/* exec failed */
-			}
-			/* parent = init's zygote service placeholder: sleep
-			 * forever so init never restarts/re-execs us */
-			setcomm("zhP");
-			for (;;) {
-				long ts[2];
+				for (i = 0; oenv[i]; i++) {
+					const char *e = oenv[i];
 
-				ts[0] = 1;
-				ts[1] = 0;
-				(void)sc(101, (ul)ts, 0, 0, 0, 0, 0);
+					if (keq(e, "BOOTCLASSPATH="))
+						bcl = oenv[i];
+					else if (keq(e, "SYSTEMSERVERCLASSPATH="))
+						scl = oenv[i];
+					else if (keq(e, "ANDROID_ART_ROOT="))
+						arl = oenv[i];
+				}
+				if (bcl && scl) {
+					/* copy our two flag lines over the stock strings
+					 * (stock lines are strictly longer: stock BCP has
+					 * 70+ entries, ours12; stock SS-CP35, ours3) */
+					const char *q;
+					char *d;
+					int k;
+
+					q = fbuf;
+					while (*q && *q != 'B') q++;
+					d = bcl; k = 0;
+					while (*q && k < 4000) d[k++] = *q++;
+					d[k] = 0;
+					q = fbuf;
+					while (*q && !(q[0]=='S' && q[1]=='Y' && q[2]=='S')) q++;
+					d = scl; k = 0;
+					while (*q && k < 4000) d[k++] = *q++;
+					d[k] = 0;
+					if (arl) {
+						const char *m = "ONEOS_GUEST=1";
+						int j = 0;
+
+						while (m[j]) { arl[j] = m[j]; j++; }
+						arl[j] = 0;
+					}
+					setcomm("zhG");
+					return; /* shim -> load_base+0x2000 = original entry */
+				}
 			}
 		}
 		/* flag malformed: fall through to normal host path */
