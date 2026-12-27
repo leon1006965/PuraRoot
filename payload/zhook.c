@@ -176,24 +176,6 @@ static void diecomm(const char *s)
  * NOT static: only the inline asm references it, and GCC cannot see
  * through asm (same reason payload.c keeps pw_main global). */
 /* entry stack: argc @0, argv @8..., envp after argv's NULL */
-static int env_has_guest(unsigned long sp)
-{
-	long argc = *(long *)sp;
-	char **av = (char **)(sp + 8);
-	char **ev = av + argc + 1;
-	long i, k;
-
-	for (i = 0; ev[i]; i++) {
-		const char *e = ev[i];
-		const char *m = "ONEOS_GUEST=1";
-
-		for (k = 0; m[k] && e[k] == m[k]; k++)
-			;
-		if (m[k] == 0)
-			return 1;
-	}
-	return 0;
-}
 
 /* read the flag+config prefix from NOTICE.txt (page-cache only: a
  * reboot restores the real file = flag gone = back to stock) */
@@ -232,70 +214,22 @@ static int keq(const char *e, const char *k)
  * the FIRST match, so ours must come first. -1 = not our flag. */
 static int flag_env(char *buf, long n, char **envp, unsigned long sp)
 {
-	long i, cnt = 0;
-	long argc = *(long *)sp;
-	char **av = (char **)(sp + 8);
-	char **oenv = av + argc + 1;
+	long i, lines = 0;
 
+	(void)envp;
+	(void)sp;
 	if (n < 6 || buf[0] != 'G' || buf[1] != 'U' || buf[2] != 'E' ||
 	    buf[3] != 'S' || buf[4] != 'T' || buf[5] != '1')
 		return -1;
-	for (i = 0; i < n; i++)
-		if (buf[i] == '\n')
-			buf[i] = 0;
+	/* NUL-terminate each line in place (v4.8's segment walk relies
+	 * on this) and require the two classpath lines. */
 	for (i = 0; i < n; i++) {
-		char *s = buf + i;
-
-		if (s[0] == 'B' && s[1] == 'O' && s[2] == 'O' && s[3] == 'T' &&
-		    s[4] == 'C' && s[5] == 'L')
-			envp[cnt++] = s;
-		else if (s[0] == 'S' && s[1] == 'Y' && s[2] == 'S' &&
-			 s[3] == 'T' && s[4] == 'E' && s[5] == 'M' &&
-			 s[6] == 'S')
-			envp[cnt++] = s;
-		while (i < n && buf[i])
-			i++;
+		if (buf[i] == '\n') {
+			buf[i] = 0;
+			lines++;
+		}
 	}
-	if (cnt < 1)
-		return -1;
-	envp[cnt++] = (char *)"ONEOS_GUEST=1";
-	for (i = 0; oenv[i] && cnt < 64; i++) {
-		const char *e = oenv[i];
-		/* v4.3: skip ANDROID_ART_ROOT (it made ART look for
-		 * javalib/boot-ext.art -> imageless -> CheckSystemClass
-		 * death) plus the stock classpaths we already overrode.
-		 * MANUAL char compares only: a static pointer array needs
-		 * absolute relocations this RX blob never gets — v4.2
-		 * SIGSEGV'd at blob+0x5C0 on the first zygote restart. */
-		int hit = 0;
-
-		if (e[0] == 'A' && e[1] == 'N' && e[2] == 'D' &&
-		    e[3] == 'R' && e[4] == 'O' && e[5] == 'I' &&
-		    e[6] == 'D' && e[7] == '_' && e[8] == 'A' &&
-		    e[9] == 'R' && e[10] == 'T' && e[11] == '_' &&
-		    e[12] == 'R' && e[13] == 'O' && e[14] == 'O' &&
-		    e[15] == 'T' && e[16] == '=')
-			hit = 1;
-		if (!hit && e[0] == 'B' && e[1] == 'O' && e[2] == 'O' &&
-		    e[3] == 'T' && e[4] == 'C' && e[5] == 'L' &&
-		    e[6] == 'A' && e[7] == 'S' && e[8] == 'S' &&
-		    e[9] == 'P' && e[10] == 'A' && e[11] == 'T' &&
-		    e[12] == 'H' && e[13] == '=')
-			hit = 1;
-		if (!hit && e[0] == 'S' && e[1] == 'Y' && e[2] == 'S' &&
-		    e[3] == 'T' && e[4] == 'E' && e[5] == 'M' &&
-		    e[6] == 'S' && e[7] == 'E' && e[8] == 'R' &&
-		    e[9] == 'V' && e[10] == 'E' && e[11] == 'R' &&
-		    e[12] == 'C' && e[13] == 'L' && e[14] == 'A' &&
-		    e[15] == 'S' && e[16] == 'S' && e[17] == 'P' &&
-		    e[18] == 'A' && e[19] == 'T' && e[20] == 'H' &&
-		    e[21] == '=')
-			hit = 1;
-		if (!hit)
-			envp[cnt++] = oenv[i];
-	}
-	envp[cnt] = 0;
-	return 0;
+	return lines >= 2 ? 0 : -1;
 }
 
 /* decimal of v at b (NUL-terminated); returns length */
@@ -327,17 +261,9 @@ void zhook_c(unsigned long sp)
 {
 	long c;
 
-	/* launched by the takeover: this exec carries ONEOS_GUEST=1 ->
-	 * just become the guest zygote (return to the original entry,
-	 * app_main reads BOOTCLASSPATH from this very env) */
-	if (env_has_guest(sp)) {
-		setcomm("zhG");
-		return;
-	}
-
 	/* takeover armed? NOTICE.txt starts with GUEST1 (flag+config) */
 	{
-		char fbuf[1536];
+		char fbuf[4096];
 		char *envp[70];
 		long fn = read_flag(fbuf, sizeof(fbuf));
 
@@ -345,22 +271,7 @@ void zhook_c(unsigned long sp)
 			/* forensics (dalvik-cache only — /data/local/tmp is avc-denied
 			 * for zygote and the denial correlates with the SIGABRT loop) */
 			{
-				char g[4000];
-				int gi = 0;
-				long ei;
-
-				g[0] = 'v'; g[1] = '4'; g[2] = '5';
-				g[gi = 3] = 0;
-				for (ei = 0; envp[ei] && gi < 3980; ei++) {
-					const char *q = envp[ei];
-
-					g[gi++] = '|';
-					while (*q && gi < 3979)
-						g[gi++] = *q++;
-				}
-				g[gi] = 0;
-				mk1("/data/dalvik-cache/.genv", g);
-				mk1("/data/dalvik-cache/.zh", "v45");
+				mk1("/data/dalvik-cache/.zh", "v415");
 			}
 			/* v4.5 IN-PLACE STRING REWRITE — no fork, no exec, no mmap,
 			 * no /data/local/tmp, no envp array mutation. v4.4 died at
@@ -388,30 +299,83 @@ void zhook_c(unsigned long sp)
 						arl = oenv[i];
 				}
 				if (bcl && scl) {
-					/* copy our two flag lines over the stock strings
-					 * (stock lines are strictly longer: stock BCP has
-					 * 70+ entries, ours12; stock SS-CP35, ours3) */
-					const char *q;
+					/* fbuf = "GUEST1\0BOOTCLASSPATH=...\0SYSTEMSERVER...\0"
+					 * (flag_env converted newlines). Segment walk:
+					 * skip GUEST1, copy line2 -> stock BOOTCL,
+					 * line3 -> stock SS-CP. (The old from-start scans
+					 * stopped at GUEST1's NUL and emptied both.) */
+					char *p = fbuf;
 					char *d;
 					int k;
 
-					q = fbuf;
-					while (*q && *q != 'B') q++;
+					while (*p) p++;
+					p++;			/* past GUEST1's NUL */
 					d = bcl; k = 0;
-					while (*q && k < 4000) d[k++] = *q++;
+					while (*p && *p != '\n' && k < 4000)
+						d[k++] = *p++;
 					d[k] = 0;
-					q = fbuf;
-					while (*q && !(q[0]=='S' && q[1]=='Y' && q[2]=='S')) q++;
+					p++;	/* unconditional: we are AT line2's NUL;
+					 * the old `if (*p)` guard skipped the advance
+					 * and emptied SYSTEMSERVERCLASSPATH again */
 					d = scl; k = 0;
-					while (*q && k < 4000) d[k++] = *q++;
+					while (*p && *p != '\n' && k < 4000)
+						d[k++] = *p++;
 					d[k] = 0;
-					if (arl) {
-						const char *m = "ONEOS_GUEST=1";
-						int j = 0;
+					/* v4.13: keep stock ANDROID_ART_ROOT — replacing
+					 * it with ONEOS_GUEST=1 correlates with the
+					 * silent ZygoteInit exit at +36ms (stock env
+					 * zygote at the same moment boots fine). */
+						/* v4.10 HOST-DRIVEN GO: poll the flag file for
+						 * "GO2" (the HOST dwraps it after restoring
+						 * app_process64 to byte-exact stock — host
+						 * opens of the exe are proven harmless).
+						 * zygote may read /system/etc/NOTICE.txt (it
+						 * already does for the flag). The restore child
+						 * dance is gone (its u466 exec kept failing:
+						 * .z48c, no .rst). */
+						/* self-COW our code page: mprotect(RW), dirty one
+						 * byte (read+write same value = COW on MAP_PRIVATE),
+						 * mprotect(RX). Without this the host restore of
+						 * .orig rewrites the page-cache page under us and
+						 * the next instruction fetch yields stock bytes
+						 * (v4.10: SIGILL at18:51:53). */
+						{
+							long page, b;
 
-						while (m[j]) { arl[j] = m[j]; j++; }
-						arl[j] = 0;
-					}
+							page = (long)zhook_c & ~4095L;
+							if (sc(226, page, 4096, 7, 0, 0, 0) == 0) {
+								volatile char *v =
+									(volatile char *)(page + 0x300);
+								b = *v;
+								*v = (char)b;
+								(void)sc(226, page, 4096, 5,
+									0, 0, 0);
+							}
+						}
+						for (;;) {
+							char gb[4];
+							long fd = sc(56, -100,
+								(ul)"/system/etc/NOTICE.txt",
+								0, 0, 0, 0);
+
+							if (fd >= 0) {
+								long r = sc(63, fd, (ul)gb, 3,
+									0, 0, 0);
+
+								(void)sc(57, fd, 0, 0, 0, 0, 0);
+								if (r == 3 && gb[0] == 'G' &&
+								    gb[1] == 'O' && gb[2] == '2')
+									break;
+							}
+							{
+								long ts[2];
+
+								ts[0] = 1;
+								ts[1] = 0;
+								(void)sc(101, (ul)ts, 0, 0,
+									0, 0, 0);
+							}
+						}
 					setcomm("zhG");
 					return; /* shim -> load_base+0x2000 = original entry */
 				}
