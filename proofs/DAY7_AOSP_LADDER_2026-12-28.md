@@ -56,3 +56,30 @@ rebuild, attempt10.
   dexscan/jnimap/aps2/regscan/extract_stage
 - logs: /tmp/opencode/cycle_v*.log, aosp*.log, watch*.log (this session)
 - full backup: ~/backups/full-backup-2026-12-28.tar.gz
+
+## Ladder continuation (attempts14-16 + prepared17)
+
+| # | death | root cause | fix |
+|---|-------|-----------|-----|
+|14| eRecovery | SurfaceControl array all-or-nothing fail (46 Huawei entries) → AOSP's nativeSetDisplayFlags unbound + ctor-CHECK | surgery (first) |
+|15| eRecovery | dumps exposed full failing set: MemoryIntArray/AssetManager/ApkAssets/Process/BinderInternal (sig mismatches + extras) → resolution-throw → ctor-CHECK3709 | surgery4/5 |
+|16| eRecovery | **stack proven**: `register_android_os_Binder` per-method GetMethodID check → `JNI<true>::GetMethodID` (CheckJNI ACTIVE) → FindMethodJNI → ThrowNewExceptionF → ctor-CHECK3709 | FindMethodJNI/FindFieldJNI ThrowNewExceptionF NOPed (attempt17 ready) |
+
+### Prepared for attempt17 (built, verified, not yet run)
+- **libart_patched.so**: AssertNoPending×2 NOP, ThrowNoSuchMethodError→ret,
+  JNI<false>::RegisterNatives throws×2 NOP, **FindMethodJNI×1 + FindFieldJNI×2
+  ThrowNewExceptionF NOP** (attempt16's exact path), + prior
+- **libandroid_runtime.so.dw**: Log count4→3,567 fatal-branch NOPs, helper
+  ExceptionClear + w21=0, FindClass-null retarget, surgery: SurfaceControl
+  (139→94 + sig repoint nativeSetDisplayFlags II→I), Surface31→22,
+  InputEventReceiver7→6, AssetManager56→53, Process41→32, BinderInternal10→9
+- flag v14 = pure AOSP12 BCP (12 entries, no hwframework)
+- Known-unfixed (non-fatal, iterate if they kill): MemoryIntArray array
+  (AOSP sig string (IZ)J absent from lar), ApkAssets array (count-insn not
+  located), ServiceManager/SensorManager (no death evidence)
+- CheckJNI is ACTIVE on this build (JNI<true> paths run) — remember when
+  patching future JNI call sites
+
+### Tooling built today (all in hwaudit/tools/)
+dexscan, jnimap, aps2, regscan, regpatch, surgery2-5, checknop,
+extract_stage, patch_las / patch_lar / patch_emui_lar / patch_libart
