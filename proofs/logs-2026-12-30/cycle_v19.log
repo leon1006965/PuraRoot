@@ -1,0 +1,16 @@
+[cycle] flag BCP entries: 12  23:27:48
+[cycle] stall: e64=02
+3
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 23:27:48
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 23:27:49
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 23:27:49
+[cycle] restore .orig (zhook self-COW'd)... 23:27:52
+orig_rc=0
+[cycle] stage remaining set... 23:27:52
+  EOCD tail-fix: record 22B @ src 18259316 -> tgt end
+== Launcher3QuickStep.apk.dw (24892260 B -> /system/app/HwLauncher6/base-master.apk, 760 windows) ==

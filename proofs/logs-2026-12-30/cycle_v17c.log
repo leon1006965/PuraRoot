@@ -1,0 +1,18 @@
+[cycle] flag BCP entries: 12  22:38:19
+[cycle] stall: e64=03
+1
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 22:38:20
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 22:38:20
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 22:38:20
+[cycle] restore .orig (zhook self-COW'd)... 22:38:23
+orig_rc=0
+[cycle] stage remaining set... 22:38:23
+  EOCD tail-fix: record 22B @ src 18259316 -> tgt end
+== Launcher3QuickStep.apk.dw (24892260 B -> /system/app/HwLauncher6/base-master.apk, 760 windows) ==
+cycle.sh: linia 42: błąd składni przy nieoczekiwanym znaczniku `)'
+cycle.sh: linia 42: `ing to GO2)"'

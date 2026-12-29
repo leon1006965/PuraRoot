@@ -1,0 +1,81 @@
+total 279760
+drwxrwxrwx 2 shell shell   1028096 2026-12-29 23:54 .
+drwxrwx--x 8 shell shell    249856 2026-12-30 00:07 ..
+-rw-rw-rw- 1 shell shell 142899129 2026-12-29 22:25 Settings.apk.dw
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0000
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0001
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0002
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0003
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0004
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0005
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0006
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0007
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0008
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0009
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0010
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0011
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0012
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0013
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0014
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0015
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0016
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0017
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0018
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0019
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0020
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0021
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0022
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0023
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0024
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0025
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0026
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0027
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0028
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0029
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0030
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0031
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0032
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0033
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0034
+-rw-r--r-- 1 shell shell     32768 2026-12-29 22:25 Settings.apk.dw.w.0035
+
+aosp.log
+aosp.log.1
+aosp.log.2
+aosp.log.3
+aosp.log.4
+dalvik-cache
+dt.bin
+dt.w.0000
+dt.w.0001
+dt.w.0002
+dt.w.0003
+dt.w.0004
+dt.w.0005
+dt.w.0006
+dt.w.0007
+dt.w.0008
+dt.w.0009
+dt.w.0010
+dt.w.0011
+dt.w.0012
+dt.w.0013
+dt.w.0014
+dt.w.0015
+dt.w.0016
+dt.w.0017
+dt.w.0018
+dt.w.0019
+dt.w.0020
+dt.w.0021
+dt.w.0022
+dt.w.0023
+dt.w.0024
+dt.w.0025
+dt.w.0026
+dt.w.0027
+dt.w.0028
+dt.w.0029
+dt.w.0030
+dt.w.0031
+dt.w.0032

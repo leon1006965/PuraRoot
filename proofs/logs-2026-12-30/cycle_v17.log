@@ -1,0 +1,22 @@
+[cycle] flag BCP entries: 12  22:09:15
+[cycle] stall: e64=02
+3
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 22:09:16
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 22:09:16
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 22:09:16
+[cycle] restore .orig (zhook self-COW'd)... 22:09:19
+orig_rc=0
+[cycle] stage remaining set... 22:09:19
+== libandroid_runtime.so.dw (2806640 B -> /system/lib64/libandroid_runtime.so, 86 windows) ==
+  OK (86 windows verified)
+== libandroid_servers.so.dw (843736 B -> /system/lib64/libandroid_servers.so, 26 windows) ==
+  FAILED: ['FAILWIN_0', 'FAILWIN_1', 'FAILWIN_2', 'FAILWIN_3', 'FAILWIN_4']
+== libart_patched.so (12407824 B -> /apex/com.android.art/lib64/libart.so, 379 windows) ==
+  OK (379 windows verified)
+  EOCD tail-fix: record 22B @ src 31528645 -> tgt end
+== SystemUI.apk.dw (55184126 B -> /system/priv-app/SystemUI/SystemUI.apk, 1685 windows) ==

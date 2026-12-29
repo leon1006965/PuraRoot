@@ -1,0 +1,138 @@
+[cycle] flag BCP entries: 12  23:10:21
+[cycle] stall: e64=02
+3
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 23:10:21
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 23:10:22
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 23:10:22
+[cycle] restore .orig (zhook self-COW'd)... 23:10:25
+orig_rc=0
+[cycle] stage remaining set... 23:10:25
+  TARGET SIZE UNKNOWN: /system/framework/boot-ims-common.vdex ()
+  TARGET SIZE UNKNOWN: /system/framework/arm64/boot-core-icu4j.art ()
+  TARGET SIZE UNKNOWN: /system/framework/arm64/boot-core-icu4j.oat ()
+  TARGET SIZE UNKNOWN: /system/framework/boot-core-icu4j.vdex ()
+  TARGET SIZE UNKNOWN: /system/framework/framework-res.apk ()
+  TARGET SIZE UNKNOWN: /system/framework/framework.jar ()
+
+staged 0 ok, 28 failed
+adb: error: failed to get feature set: device '53K0225925000515' not found
+adb: device '53K0225925000515' not found
+[cycle] GO2 FIRED at 23:22:20
+[t+6s] 
+[t+12s] 
+[t+18s] 
+[t+24s] 
+[t+30s] 
+[t+36s] 
+[t+42s] 
+[t+48s] 
+[t+54s] 
+[t+60s] 
+[t+66s] 
+[t+72s] comms=[] z=1 s=1 bc=1
+[t+78s] comms=[] z=1 s=1 bc=1
+[t+84s] comms=[] z=1 s=1 bc=1
+[t+90s] comms=[] z=1 s=1 bc=1
+[t+96s] comms=[] z=1 s=1 bc=1
+[t+102s] comms=[] z=1 s=1 bc=1
+[t+108s] comms=[] z=1 s=1 bc=1
+[t+114s] comms=[] z=1 s=1 bc=1
+[t+120s] comms=[] z=1 s=1 bc=1
+[t+126s] comms=[] z=1 s=1 bc=1
+[t+132s] comms=[] z=1 s=1 bc=1
+[t+138s] comms=[] z=1 s=1 bc=1
+[t+144s] comms=[] z=1 s=1 bc=1
+[t+150s] comms=[] z=1 s=1 bc=1
+[t+156s] comms=[] z=1 s=1 bc=1
+[t+162s] comms=[] z=1 s=1 bc=1
+[t+168s] comms=[] z=1 s=1 bc=1
+[t+174s] comms=[] z=0 s=0 bc=1
+[t+180s] comms=[] z=0 s=0 bc=1
+[t+186s] comms=[] z=0 s=0 bc=1
+[t+192s] comms=[] z=0 s=0 bc=1
+[t+198s] comms=[] z=0 s=0 bc=1
+[t+204s] comms=[] z=0 s=0 bc=1
+[t+210s] comms=[] z=0 s=0 bc=1
+[t+216s] comms=[] z=0 s=0 bc=1
+[t+222s] comms=[] z=0 s=0 bc=1
+[t+228s] comms=[] z=0 s=0 bc=1
+[t+234s] comms=[] z=0 s=0 bc=1
+[t+240s] comms=[] z=0 s=0 bc=1
+[t+246s] comms=[] z=0 s=0 bc=1
+[t+252s] comms=[] z=0 s=0 bc=1
+[t+258s] comms=[] z=0 s=0 bc=1
+[t+264s] comms=[] z=0 s=0 bc=1
+[t+270s] comms=[] z=0 s=0 bc=1
+[t+276s] comms=[] z=0 s=0 bc=1
+[t+282s] comms=[] z=0 s=0 bc=1
+[t+288s] comms=[] z=0 s=0 bc=1
+[t+294s] comms=[] z=0 s=0 bc=1
+[t+300s] comms=[] z=0 s=0 bc=1
+[t+306s] comms=[] z=0 s=0 bc=1
+[t+312s] comms=[] z=0 s=0 bc=1
+[t+318s] comms=[] z=0 s=0 bc=1
+[t+324s] comms=[] z=0 s=0 bc=1
+[t+330s] comms=[] z=0 s=0 bc=1
+[t+336s] comms=[] z=0 s=0 bc=1
+[t+342s] comms=[] z=0 s=0 bc=1
+[t+348s] comms=[] z=0 s=0 bc=1
+[t+354s] comms=[] z=0 s=0 bc=1
+[t+360s] comms=[] z=0 s=0 bc=1
+[t+366s] comms=[] z=0 s=0 bc=1
+[t+372s] comms=[] z=0 s=0 bc=1
+[t+378s] comms=[] z=0 s=0 bc=1
+[t+384s] comms=[] z=0 s=0 bc=1
+[t+390s] comms=[] z=0 s=0 bc=1
+[t+396s] comms=[] z=0 s=0 bc=1
+[t+402s] comms=[] z=0 s=0 bc=1
+[t+408s] comms=[] z=0 s=0 bc=1
+[t+414s] comms=[] z=0 s=0 bc=1
+[t+420s] comms=[] z=0 s=0 bc=1
+[t+426s] comms=[] z=0 s=0 bc=1
+[t+432s] comms=[] z=0 s=0 bc=1
+[t+438s] comms=[] z=0 s=0 bc=1
+[t+444s] comms=[] z=0 s=0 bc=1
+[t+450s] comms=[] z=0 s=0 bc=1
+[t+456s] comms=[] z=0 s=0 bc=1
+[t+462s] comms=[] z=0 s=0 bc=1
+[t+468s] comms=[] z=0 s=0 bc=1
+[t+474s] comms=[] z=0 s=0 bc=1
+[t+480s] comms=[] z=0 s=0 bc=1
+[t+486s] comms=[] z=0 s=0 bc=1
+[t+492s] comms=[] z=0 s=0 bc=1
+[t+498s] comms=[] z=0 s=0 bc=1
+[t+504s] comms=[] z=0 s=0 bc=1
+[t+510s] comms=[] z=0 s=0 bc=1
+[t+516s] comms=[] z=0 s=0 bc=1
+[t+522s] comms=[] z=0 s=0 bc=1
+[t+528s] comms=[] z=0 s=0 bc=1
+[t+534s] comms=[] z=0 s=0 bc=1
+[t+540s] comms=[] z=0 s=0 bc=1
+[cycle] watch ended 23:39:15
+zlog:
+entry
+flag n=5120
+env: rewriting BCP+SSCP
+cow ok
+polling for GO2
+GO2 seen -> jump
+sig 11
+sig 6
+f=5120
+env
+b=519
+s=143
+cow
+poll
+go2
+wgone
+sig6
+f=5120
+env
+b=519
+zh=4
