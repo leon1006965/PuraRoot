@@ -1,0 +1,12 @@
+wgone
+sig6
+f=5120
+env
+b=485
+s=143
+cow
+poll
+go2
+wgone
+sig11
+sig6
