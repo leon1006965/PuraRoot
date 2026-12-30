@@ -131,3 +131,9 @@ for _a in _n5:
 
 open(DST, "wb").write(data)
 print(f"wrote {DST} ({len(data)} B)")
+
+# final step: NOP every conditional guard into an "Unable to find field"
+# fatal block (register_* funcs) -- attempt22's activeRects death.
+import subprocess, sys
+subprocess.run([sys.executable,
+    "/home/leone/hwaudit/tools/sweep_field_fatals.py"], check=True)

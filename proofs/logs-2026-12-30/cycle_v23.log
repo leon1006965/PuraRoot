@@ -1,0 +1,102 @@
+[cycle] flag BCP entries: 12  20:18:35
+[cycle] stall: e64=02
+3
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 20:18:35
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 20:18:36
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 20:18:36
+[cycle] restore .orig (zhook self-COW'd)... 20:18:39
+orig_rc=0
+[cycle] stage remaining set... 20:18:39
+  EOCD tail-fix: record 22B @ src 57487861 -> tgt end
+== framework-res.apk.dw (60333690 B -> /system/framework/framework-res.apk, 1842 windows) ==
+  OK (1842 windows verified)
+  EOCD tail-fix: record 22B @ src 35410626 -> tgt end
+== framework.jar.dw (42169275 B -> /system/framework/framework.jar, 1287 windows) ==
+  OK (1287 windows verified)
+
+staged 36 ok, 0 failed
+/home/leone/hwaudit/gsi/out/go2.txt: 1 file pushed, 0 skipped. 0.0 MB/s (3 bytes in 0.000s)
+go2_rc=0
+[cycle] GO2 FIRED at 20:21:19
+[t+6s] comms=[] z=1 s=0 bc=1
+[t+12s] comms=[] z=0 s=0 bc=1
+[t+18s] 
+[t+24s] 
+[t+30s] 
+[t+36s] 
+[t+42s] 
+[t+48s] 
+[t+54s] 
+[t+60s] 
+[t+66s] 
+[t+72s] 
+[t+78s] 
+[t+84s] 
+[t+90s] 
+[t+96s] 
+[t+102s] 
+[t+108s] comms=[] z=1 s=1 bc=1
+[t+114s] comms=[] z=1 s=1 bc=1
+[t+120s] comms=[] z=1 s=1 bc=1
+[t+126s] comms=[] z=1 s=1 bc=1
+[t+132s] comms=[] z=1 s=1 bc=1
+[t+138s] comms=[] z=1 s=1 bc=1
+[t+144s] comms=[] z=1 s=1 bc=1
+[t+150s] comms=[] z=1 s=1 bc=1
+[t+156s] comms=[] z=1 s=1 bc=1
+[t+162s] comms=[] z=1 s=1 bc=1
+[t+168s] comms=[] z=1 s=1 bc=1
+[t+174s] comms=[] z=1 s=1 bc=1
+[t+180s] comms=[] z=1 s=1 bc=1
+[t+186s] comms=[] z=1 s=1 bc=1
+[t+192s] comms=[] z=1 s=1 bc=1
+[t+198s] comms=[] z=1 s=1 bc=1
+[t+204s] comms=[] z=1 s=1 bc=1
+[t+210s] comms=[] z=1 s=1 bc=1
+[t+216s] comms=[] z=1 s=1 bc=1
+[t+222s] comms=[] z=1 s=1 bc=1
+[t+228s] comms=[] z=1 s=1 bc=1
+[t+234s] comms=[] z=1 s=1 bc=1
+[t+240s] comms=[] z=1 s=1 bc=1
+[t+246s] comms=[] z=1 s=1 bc=1
+[t+252s] comms=[] z=1 s=1 bc=1
+[t+258s] comms=[] z=1 s=1 bc=1
+[t+264s] comms=[] z=1 s=1 bc=1
+[t+270s] comms=[] z=1 s=1 bc=1
+[t+276s] comms=[] z=1 s=1 bc=1
+[t+282s] comms=[] z=1 s=1 bc=1
+[t+288s] comms=[] z=1 s=1 bc=1
+[t+294s] comms=[] z=1 s=1 bc=1
+[t+300s] comms=[] z=1 s=1 bc=1
+[t+306s] comms=[] z=1 s=1 bc=1
+[t+312s] comms=[] z=1 s=1 bc=1
+[t+318s] comms=[] z=1 s=1 bc=1
+[t+324s] comms=[] z=1 s=1 bc=1
+[t+330s] comms=[] z=1 s=1 bc=1
+[t+336s] comms=[] z=1 s=1 bc=1
+[t+342s] comms=[] z=1 s=1 bc=1
+[t+348s] comms=[] z=1 s=1 bc=1
+[t+354s] comms=[] z=1 s=1 bc=1
+[t+360s] comms=[] z=1 s=1 bc=1
+[t+366s] comms=[] z=1 s=1 bc=1
+[t+372s] comms=[] z=1 s=1 bc=1
+[t+378s] comms=[] z=1 s=1 bc=1
+[t+384s] comms=[] z=1 s=1 bc=1
+[t+390s] comms=[] z=1 s=1 bc=1
+[t+396s] comms=[] z=1 s=1 bc=1
+[t+402s] comms=[] z=1 s=1 bc=1
+[t+408s] comms=[] z=1 s=1 bc=1
+[t+414s] comms=[] z=1 s=1 bc=1
+[t+420s] comms=[] z=1 s=1 bc=1
+[t+426s] comms=[] z=1 s=1 bc=1
+[t+432s] comms=[] z=1 s=1 bc=1
+[t+438s] comms=[] z=1 s=1 bc=1
+[t+444s] comms=[] z=1 s=1 bc=1
+[t+450s] comms=[] z=1 s=1 bc=1
+[t+456s] comms=[] z=1 s=1 bc=1
+[t+462s] comms=[] z=1 s=1 bc=1
