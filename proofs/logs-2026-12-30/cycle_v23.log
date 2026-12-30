@@ -100,3 +100,39 @@ go2_rc=0
 [t+450s] comms=[] z=1 s=1 bc=1
 [t+456s] comms=[] z=1 s=1 bc=1
 [t+462s] comms=[] z=1 s=1 bc=1
+[t+468s] comms=[] z=1 s=1 bc=1
+[t+474s] comms=[] z=1 s=1 bc=1
+[t+480s] comms=[] z=1 s=1 bc=1
+[t+486s] comms=[] z=1 s=1 bc=1
+[t+492s] comms=[] z=1 s=1 bc=1
+[t+498s] comms=[] z=1 s=1 bc=1
+[t+504s] comms=[] z=1 s=1 bc=1
+[t+510s] comms=[] z=1 s=1 bc=1
+[t+516s] comms=[] z=0 s=0 bc=1
+[t+522s] comms=[] z=0 s=0 bc=1
+[t+528s] comms=[] z=0 s=0 bc=1
+[t+534s] comms=[] z=0 s=0 bc=1
+[t+540s] comms=[] z=0 s=0 bc=1
+[cycle] watch ended 20:38:15
+zlog:
+entry
+flag n=5120
+env: rewriting BCP+SSCP
+cow ok
+polling for GO2
+GO2 seen -> jump
+sig 11
+sig 6
+f=5120
+env
+b=519
+s=143
+cow
+poll
+go2
+wgone
+sig6
+f=5120
+env
+b=519
+zh=4

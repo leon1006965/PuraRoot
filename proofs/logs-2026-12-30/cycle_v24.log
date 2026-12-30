@@ -1,0 +1,105 @@
+[cycle] flag BCP entries: 12  20:37:44
+[cycle] stall: e64=02
+3
+[cycle] arming sleeper32...
+e32=02
+[cycle] stage FLAG... 20:37:45
+
+staged 1 ok, 0 failed
+[cycle] writing .z1i4... 20:37:45
+vfy: VERIFIED (20408 bytes; tgt tail beyond ignored)
+[cycle] grace3s (zhook flag read)... 20:37:45
+[cycle] restore .orig (zhook self-COW'd)... 20:37:48
+orig_rc=0
+[cycle] stage remaining set... 20:37:49
+  EOCD tail-fix: record 22B @ src 57487861 -> tgt end
+== framework-res.apk.dw (60333690 B -> /system/framework/framework-res.apk, 1842 windows) ==
+  OK (1842 windows verified)
+  EOCD tail-fix: record 22B @ src 35410626 -> tgt end
+== framework.jar.dw (42169275 B -> /system/framework/framework.jar, 1287 windows) ==
+  OK (1287 windows verified)
+
+staged 36 ok, 0 failed
+/home/leone/hwaudit/gsi/out/go2.txt: 1 file pushed, 0 skipped. 0.0 MB/s (3 bytes in 0.000s)
+go2_rc=0
+[cycle] GO2 FIRED at 20:40:30
+[t+6s] 
+[t+12s] 
+[t+18s] 
+[t+24s] 
+[t+30s] 
+[t+36s] 
+[t+42s] 
+[t+48s] 
+[t+54s] 
+[t+60s] 
+[t+66s] 
+[t+72s] 
+[t+78s] 
+[t+84s] 
+[t+90s] 
+[t+96s] 
+[t+102s] 
+[t+108s] 
+[t+114s] 
+[t+120s] 
+[t+126s] 
+[t+132s] 
+[t+138s] 
+[t+144s] 
+[t+150s] 
+[t+156s] 
+[t+162s] 
+[t+168s] 
+[t+174s] 
+[t+180s] 
+[t+186s] 
+[t+192s] 
+[t+198s] 
+[t+204s] 
+[t+210s] 
+[t+216s] 
+[t+222s] 
+[t+228s] 
+[t+234s] 
+[t+240s] 
+[t+246s] 
+[t+252s] 
+[t+258s] 
+[t+264s] 
+[t+270s] 
+[t+276s] 
+[t+282s] 
+[t+288s] 
+[t+294s] 
+[t+300s] 
+[t+306s] 
+[t+312s] 
+[t+318s] 
+[t+324s] 
+[t+330s] 
+[t+336s] 
+[t+342s] 
+[t+348s] 
+[t+354s] 
+[t+360s] 
+[t+366s] 
+[t+372s] 
+[t+378s] 
+[t+384s] 
+[t+390s] 
+[t+396s] 
+[t+402s] 
+[t+408s] 
+[t+414s] 
+[t+420s] 
+[t+426s] 
+[t+432s] 
+[t+438s] 
+[t+444s] 
+[t+450s] 
+[t+456s] 
+[t+462s] 
+[t+468s] 
+[t+474s] 
+[t+480s] 
